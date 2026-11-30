@@ -5,7 +5,7 @@ import { BarChart, Badge, Button, Donut, HeroArtAgency, Icon, Legend, MeterRow, 
 import { ActivityPicker, PeriodFilter } from '../../shared/Filters';
 import { useAuth } from '../../../context/AuthContext';
 import { useStore } from '../../../hooks/useStore';
-import { ACTIVITY_SUMMARY, AGENCY, DASHBOARD_STATS, TODAY_ISO, TREND, peso } from '../../../data/mockData';
+import { DASHBOARD_STATS, TODAY_ISO, TREND, peso } from '../../../data/mockData';
 import { activityInRange, formatRange, parseRange, useBudgetNumbers } from '../../../lib/budgetModel';
 import { downloadCsv } from '../../../lib/download';
 
@@ -27,6 +27,7 @@ const runsToday = (a) => activityInRange(a, TODAY_ISO, TODAY_ISO);
  * edges, which show on hover. People who ask their system for less motion get a plain switch instead of the slide.
  */
 function TodayCarousel({ slides }) {
+  const { profile } = useStore();
   const navigate = useNavigate();
   const [index, setIndex] = useState(0);
   const [hover, setHover] = useState(false);
@@ -61,7 +62,7 @@ function TodayCarousel({ slides }) {
               <div key={a.id} className="w-full flex-shrink-0" role="group" aria-roledescription="slide" aria-label={`${i + 1} of ${count}`} aria-hidden={i !== current} inert={i !== current}>
                 <div className="flex h-full max-w-[540px] flex-col items-start px-10 py-6 sm:px-12 sm:py-8">
                   <div className="mb-4 flex items-center gap-3">
-                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-950 text-[11px] font-medium text-white">{AGENCY.shortName.slice(0, 2)}</span>
+                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-950 text-[11px] font-medium text-white">{profile.shortName.slice(0, 2)}</span>
                     <span className="text-[17px] font-medium text-ink-950">{label}</span>
                   </div>
                   <strong className="text-[19px] font-medium leading-snug tracking-[-0.3px] text-ink-950">{a.title}</strong>
@@ -97,8 +98,8 @@ function TodayCarousel({ slides }) {
 
 export default function Dashboard({ notify }) {
   const navigate = useNavigate();
-  const { role } = useAuth();
-  const { activities, items, annual } = useStore();
+  const { role, user } = useAuth();
+  const { activities, items, annual, profile } = useStore();
   const [period, setPeriod] = useState({ from: '', to: '' });
   const [pick, setPick] = useState('all');
 
@@ -120,17 +121,15 @@ export default function Dashboard({ notify }) {
   const expenses = budget.actual;
   const utilization = annual ? Math.round((expenses / annual) * 100) : 0;
 
-  const counts = filtering
-    ? { all: inScope.length, completed: inScope.filter((a) => a.status === 'Completed').length, ongoing: inScope.filter((a) => a.status === 'Ongoing').length, upcoming: inScope.filter((a) => a.status === 'Upcoming').length }
-    : ACTIVITY_SUMMARY;
-  const { all, completed, ongoing, upcoming } = counts;
-  const stats = filtering
-    ? [
-        { label: 'Total activities', value: String(inScope.length), change: `${completed + ongoing} conducted or running`, icon: 'clock' },
-        { label: 'Total participants', value: String(inScope.reduce((s, a) => s + a.participants, 0)), change: 'Registered in these activities', icon: 'users' },
-        DASHBOARD_STATS[2], DASHBOARD_STATS[3],
-      ]
-    : DASHBOARD_STATS;
+  const scope = filtering ? inScope : activities;
+  const countOf = (status) => scope.filter((a) => a.status === status).length;
+  const { all, completed, ongoing, upcoming } = { all: scope.length, completed: countOf('Completed'), ongoing: countOf('Ongoing'), upcoming: countOf('Upcoming') };
+  // Attendance and reentry-plan rates still come from the demo figures until attendance is stored
+  const stats = [
+    { label: 'Total activities', value: String(scope.length), change: `${completed + ongoing} conducted or running`, icon: 'clock' },
+    { label: 'Total participants', value: String(scope.reduce((s, a) => s + a.participants, 0)), change: 'Registered in these activities', icon: 'users' },
+    DASHBOARD_STATS[2], DASHBOARD_STATS[3],
+  ];
 
   const status = [
     { label: 'Completed', value: completed, color: '#34d399' },
@@ -156,7 +155,7 @@ export default function Dashboard({ notify }) {
 
   return (
     <PageWrapper>
-      <PageHeader title="Good morning, Alexis" subtitle={`Here’s what’s happening across ${AGENCY.shortName} training and extension activities.`}>
+      <PageHeader title={`Good morning, ${user?.name?.split(' ')[0] ?? ''}`} subtitle={`Here’s what’s happening across ${profile.shortName} training and extension activities.`}>
         <Button variant="secondary" icon="download" onClick={exportSummary}>Export summary</Button>
         <Button icon="plus" onClick={() => navigate('/activities?new=1')}>Create activity</Button>
       </PageHeader>

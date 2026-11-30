@@ -3,10 +3,13 @@ require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env') });
 
 const { sql } = require('../config/dbConnect');
 const models = require('../models');
+const { applyMigrations } = require('../utils/migrations');
 
 async function main() {
     // every model checks (and if needed creates) its own table; wait for all of them
     await Promise.all(Object.values(models).map((Model) => Model.ensureTable()));
+    // bring tables that already existed up to date with their models
+    await applyMigrations({ log: true });
 
     const [{ count }] = await sql`
         select count(*)::int as count

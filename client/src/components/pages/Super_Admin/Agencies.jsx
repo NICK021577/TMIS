@@ -4,6 +4,7 @@ import { PageWrapper, PageHeader } from '../../layout/PageWrapper';
 import { Badge, Button, Cell, DataTable, Drawer, KeyValue, Panel, SearchInput } from '../../ui';
 import { usePlatform } from '../../../hooks/usePlatform';
 import { AGENCY_TYPES } from '../../../data/platformData';
+import { REGIONS } from '../../../lib/verification';
 
 function Field({ label, children }) {
   return (
@@ -20,6 +21,15 @@ function CreateDrawer({ onClose }) {
   const [name, setName] = useState('');
   const [acronym, setAcronym] = useState('');
   const [type, setType] = useState(AGENCY_TYPES[0]);
+  const [region, setRegion] = useState('');
+  const [saving, setSaving] = useState(false);
+  const ready = name.trim() && acronym.trim() && region && !saving;
+  const create = async () => {
+    setSaving(true);
+    const ok = await createAgency(name.trim(), type, acronym.trim(), region);
+    setSaving(false);
+    if (ok) onClose();
+  };
 
   return (
     <Drawer
@@ -29,12 +39,20 @@ function CreateDrawer({ onClose }) {
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button disabled={!name.trim()} onClick={() => { createAgency(name.trim(), type, acronym.trim()); onClose(); }}>Create</Button>
+          <Button disabled={!ready} onClick={create}>{saving ? 'Creating…' : 'Create'}</Button>
         </>
       }
     >
       <Field label="Agency name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
-      <Field label="Acronym"><input className={inputCls} maxLength={10} value={acronym} onChange={(e) => setAcronym(e.target.value)} placeholder="e.g. PRRI" /></Field>
+      <Field label="Acronym"><input className={inputCls} maxLength={32} value={acronym} onChange={(e) => setAcronym(e.target.value.toUpperCase())} placeholder="e.g. PRRI" /></Field>
+      <Field label="Region">
+        <select className={inputCls} value={region} onChange={(e) => setRegion(e.target.value)}>
+          <option value="" disabled>Select a region</option>
+          {Object.entries(REGIONS).map(([group, list]) => (
+            <optgroup key={group} label={group}>{list.map((r) => <option key={r}>{r}</option>)}</optgroup>
+          ))}
+        </select>
+      </Field>
       <Field label="Agency type">
         <select className={inputCls} value={type} onChange={(e) => setType(e.target.value)}>
           {AGENCY_TYPES.map((t) => <option key={t}>{t}</option>)}

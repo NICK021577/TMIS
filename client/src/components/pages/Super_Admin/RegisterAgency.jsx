@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon, Logo } from '../../ui';
-import { FILE_RULES, ORG_TYPES, docSlots } from '../../../lib/verification';
+import { FILE_RULES, ORG_TYPES, REGIONS, docSlots } from '../../../lib/verification';
+import { api } from '../../../lib/api';
 
 /* ───────────── constants ───────────── */
 
@@ -12,7 +13,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^(09|\+639)\d{9}$/;
 const NAME_PATTERN = /^[\p{L}][\p{L}\s.'-]*$/u;
 
-const { maxMb: MAX_MB, accept: ACCEPT, ext: ACCEPT_EXT } = FILE_RULES;
+const { accept: ACCEPT } = FILE_RULES;
 
 const STEPS = [
   { id: 'agency',    label: 'Agency' },
@@ -21,12 +22,6 @@ const STEPS = [
   { id: 'review',    label: 'Review' },
 ];
 
-const REGIONS = {
-  Luzon:    ['NCR', 'CAR', 'Region I', 'Region II', 'Region III', 'Region IV-A', 'MIMAROPA', 'Region V'],
-  Visayas:  ['Region VI', 'Region VII', 'Region VIII'],
-  Mindanao: ['Region IX', 'Region X', 'Region XI', 'Region XII', 'Region XIII', 'BARMM'],
-};
-
 const EMPTY = {
   agency: '', acronym: '', type: '', region: '',
   firstName: '', middleName: '', lastName: '',
@@ -34,6 +29,13 @@ const EMPTY = {
 };
 
 const fullName = (f) => [f.firstName, f.middleName, f.lastName].map((s) => s.trim()).filter(Boolean).join(' ');
+/** Reads a picked file as a data URL, the way the server receives documents. */
+const readFile = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = () => reject(new Error(`${file.name} could not be read. Attach it again.`));
+  reader.readAsDataURL(file);
+});
 const formatSize = (b) => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
 
 /* ───────────── small pieces ───────────── */
@@ -238,6 +240,15 @@ export default function RegisterAgency({ notify }) {
   const [kinds, setKinds] = useState({});   // which document was uploaded per slot
   const [errors, setErrors] = useState({});
   const [ref, setRef] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  // Upload rules come from Global settings on the server; the local rules are used until they arrive
+  const [rules, setRules] = useState({ maxMb: FILE_RULES.maxMb, ext: FILE_RULES.ext });
+  const { maxMb: MAX_MB, ext: ACCEPT_EXT } = rules;
+
+  useEffect(() => {
+    api('/public/registration-rules').then(setRules).catch(() => { /* keep the local rules */ });
+  }, []);
 
   const set = (name, value) => {
     if (name === 'type') { setKinds({}); setFiles({}); }   // the documents depend on the organization type
@@ -250,7 +261,7 @@ export default function RegisterAgency({ notify }) {
     if (!file) return;
     const ext = file.name.split('.').pop().toLowerCase();
     let err;
-    if (!ACCEPT_EXT.includes(ext)) err = 'Use a PDF, JPG or PNG file.';
+    if (!ACCEPT_EXT.includes(ext)) err = `Use a ${ACCEPT_EXT.filter((e) => e !== 'jpeg').map((e) => e.toUpperCase()).join(', ')} file.`;
     else if (file.size > MAX_MB * 1048576) err = `File is larger than ${MAX_MB} MB.`;
     if (err) { setErrors((p) => ({ ...p, [id]: err })); return; }
     setFiles((p) => ({ ...p, [id]: file }));
@@ -285,15 +296,39 @@ export default function RegisterAgency({ notify }) {
     return e;
   }
 
+  async function submit() {
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      const documents = await Promise.all(slots.filter((d) => !d.auto && files[d.id]).map(async (d) => ({
+        slot: d.id, kind: kindOf(d), name: files[d.id].name, data: await readFile(files[d.id]),
+      })));
+      const res = await api('/public/applications', {
+        method: 'POST',
+        body: {
+          agency: form.agency.trim(), acronym: form.acronym.trim(), type: form.type, region: form.region,
+          firstName: form.firstName.trim(), middleName: form.middleName.trim(), lastName: form.lastName.trim(),
+          email: form.email.trim(), phone: form.phone, documents,
+        },
+      });
+      setRef(res.reference);
+      notify?.('Application submitted');
+      window.scrollTo({ top: 0 });
+    } catch (err) {
+      setSubmitError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   function next() {
+    if (submitting) return;
     const e = validate(step);
     setErrors(e);
     const first = Object.keys(e)[0];
     if (first) { document.getElementById(first)?.focus?.(); return; }
     if (step < STEPS.length - 1) { setStep(step + 1); window.scrollTo({ top: 0 }); return; }
-    // TODO: send as multipart/form-data to POST /api/applications
-    setRef(`APP-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`);
-    notify?.('Application submitted');
+    submit();
   }
   const back = () => { setErrors({}); setStep((s) => Math.max(0, s - 1)); };
   const jump = (i) => { setErrors({}); setStep(i); };
@@ -441,6 +476,12 @@ export default function RegisterAgency({ notify }) {
                   </label>
                   {errors.confirm && <p className="mt-2 flex items-center gap-1.5 text-xs text-danger"><Icon name="alert" size={13} />{errors.confirm}</p>}
                 </div>
+                {submitError && (
+                  <div role="alert" className="flex items-start gap-3 rounded-2xl bg-red-50 p-4 ring-1 ring-red-200">
+                    <Icon name="alert" size={17} className="mt-0.5 flex-shrink-0 text-danger" />
+                    <p className="text-[13px] leading-relaxed text-ink-800">{submitError}</p>
+                  </div>
+                )}
               </>
             )}
 
@@ -450,8 +491,8 @@ export default function RegisterAgency({ notify }) {
                   <Icon name="back" size={15} />Back
                 </button>
               ) : <span />}
-              <button type="submit" className="inline-flex h-12 items-center gap-2 rounded-xl bg-brand-700 px-7 text-sm font-medium text-white shadow-[0_10px_24px_rgba(47,95,204,0.28)] transition hover:bg-brand-800 active:translate-y-px">
-                {step === STEPS.length - 1 ? 'Submit application' : 'Continue'}
+              <button type="submit" disabled={submitting} className="inline-flex h-12 items-center gap-2 rounded-xl bg-brand-700 px-7 text-sm font-medium text-white shadow-[0_10px_24px_rgba(47,95,204,0.28)] transition hover:bg-brand-800 active:translate-y-px disabled:cursor-wait disabled:opacity-70">
+                {step === STEPS.length - 1 ? (submitting ? 'Submitting…' : 'Submit application') : 'Continue'}
                 <Icon name="arrow" size={16} />
               </button>
             </div>

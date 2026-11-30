@@ -1,104 +1,221 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env') });
 
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { sql } = require('../config/dbConnect');
 const { SALT } = require('../config/config');
-const { User, Agency, AgencyRole, RoleMenu, AgencyMembership } = require('../models');
+const {
+    User, Agency, AgencyRole, AgencyMembership, AgencyApplication, ApplicationDocument, AuditLog,
+    ParticipantProfile, ParticipantCategory, PartnerAgency, FundingSource, ActivityType, BudgetCategory, AnnualBudget,
+    CalendarEntry, Activity, ActivityObjective, ActivityOutcome, ActivityPartner, Registration, BudgetItem, ActualCost,
+    Invitation, Notification,
+} = require('../models');
+const { applyMigrations } = require('../utils/migrations');
+const { findOrCreate, provisionAgency } = require('../utils/provision');
+const { DOC_SLOT } = require('../utils/labels');
+const D = require('./seedData');
 
-/* ── accounts (change here, then run the seed again on a fresh database) ── */
-const SUPER_ADMIN = { email: 'superadmin@gmail.com', password: '12345678', first: 'Elena', last: 'Cruz' };
-const SAMPLE_ADMIN = { email: 'alexis.ramos@prri.gov.ph', password: 'Prri-Admin-2026', first: 'Alexis', last: 'Ramos' };
-const SAMPLE_COMMITTEE = { email: 'm.flores@prri.gov.ph', password: 'Prri-Committee-2026', first: 'Marissa', last: 'Flores' };
+/**
+ * Starter data so the console can be signed in to and every page has something to show. Safe to run again:
+ * anything that already exists (found by email, short name, title…) is left as it is.
+ *   npm run db:seed
+ *
+ * The data is in seedData.js (ported from the web console's former dummy data).
+ * Development accounts only. Change these passwords, or delete the accounts, before real use.
+ */
 
-const AGENCY = {
-    name: 'Philippine Rubber Research Institute',
-    short_name: 'PRRI',
-    type: 'government',
-    region: 'Region IX',
-    brand_color: '#2f5fcc',
-    mission: 'To generate and promote rubber technologies that raise farmer incomes and build a competitive, sustainable rubber industry.',
-    vision: 'A globally competitive Philippine rubber industry with empowered, prosperous rubber farming communities.',
-    mandate: 'Research, development and extension of rubber technologies in the Philippines.',
-    values: ['Excellence', 'Integrity', 'Service to farmers', 'Innovation', 'Sustainability'],
-    contact_email: 'info@prri.gov.ph',
-};
+const hash = (pw) => bcrypt.hash(pw, SALT);
+const at = (isoDate) => new Date(`${isoDate}T08:00:00+08:00`);
 
-/* Built-in roles of every agency and the menus each opens by default (same lists as client/src/lib/menus.js) */
-const ALL = ['dashboard', 'calendar', 'activities', 'participants', 'budget', 'reports', 'messaging', 'about', 'settings'];
-const ROLES = [
-    { name: 'Agency Administrator', access: 'all_records', menus: ALL },
-    { name: 'Committee Member', access: 'assigned_activities', menus: ['dashboard', 'calendar', 'activities', 'participants', 'reports', 'messaging', 'about'] },
-    { name: 'Resource Person', access: 'assigned_sessions', menus: ['dashboard', 'activities', 'participants', 'reports', 'messaging', 'about'] },
-    { name: 'Participant', access: 'assigned_activities', menus: [] },
-];
-
-/** Returns the row matching `filter`, or creates it with `filter` + `data`. */
-async function findOrCreate(Model, filter, data, label) {
-    const existing = await Model.findOne(filter);
+async function createUser(account, { superAdmin = false, password, status = 'active' } = {}) {
+    const existing = await User.findByEmail(account.email);
     if (existing) return existing;
-    const created = await Model.create({ ...filter, ...data });
-    if (label) console.log(`Created ${label}`);
-    return created;
-}
-
-async function createUser(account, isSuperAdmin, label) {
-    return findOrCreate(User, { email: account.email }, {
-        password: await bcrypt.hash(account.password, SALT),
+    const user = await User.create({
+        email: account.email,
+        password: await hash(password ?? account.password),
         first_name: account.first,
         last_name: account.last,
-        status: 'active',
-        is_super_admin: isSuperAdmin,
+        status,
+        is_super_admin: superAdmin,
         must_reset_password: false,
-    }, `${label} ${account.email}`);
+        ...(account.joined ? { created_at: at(account.joined) } : {}),
+    });
+    console.log(`Created ${superAdmin ? 'super admin' : 'account'} ${account.email}`);
+    return user;
 }
 
 async function main() {
+    await applyMigrations();
+
     /* Super admin */
-    const superAdmin = await createUser(SUPER_ADMIN, true, 'super admin');
+    const superAdmin = await createUser(D.SUPER_ADMIN, { superAdmin: true });
+    const by = superAdmin.id;
 
-    /* Agency */
-    const agency = await findOrCreate(Agency, { short_name: AGENCY.short_name }, {
-        ...AGENCY,
-        status: 'active',
-        created_by: superAdmin.id,
-    }, `agency ${AGENCY.short_name}`);
-
-    /* Roles and their default menus */
+    /* Agencies, each with its built-in roles, default menus and lookup lists */
+    const agencies = {};
     const roles = {};
-    for (const r of ROLES) {
-        const role = await findOrCreate(AgencyRole, { agency_id: agency.id, name: r.name }, {
-            data_access: r.access,
-            is_system: true,
-            created_by: superAdmin.id,
-        }, `role ${r.name}`);
-        roles[r.name] = role;
+    for (const { created, ...fields } of D.AGENCIES) {
+        const isNew = !(await Agency.exists({ short_name: fields.short_name }));
+        const result = await provisionAgency({ ...fields, created_at: at(created) }, by);
+        agencies[fields.short_name] = result.agency;
+        roles[fields.short_name] = result.roles;
+        if (isNew) console.log(`Created agency ${fields.short_name}`);
+    }
 
-        for (const menu of r.menus) {
-            await findOrCreate(RoleMenu, { role_id: role.id, menu_key: menu }, {
-                agency_id: agency.id,
-                created_by: superAdmin.id,
+    /* Agency staff */
+    const staff = {};
+    for (const person of D.STAFF) {
+        const user = await createUser(person, { password: person.password ?? D.DEMO_PASSWORD });
+        staff[person.email] = user;
+        for (const [shortName, roleName, joined, status = 'active'] of person.memberships) {
+            await findOrCreate(AgencyMembership, { agency_id: agencies[shortName].id, user_id: user.id }, {
+                role_id: roles[shortName][roleName].id, status, joined_at: at(joined), created_by: by,
+            });
+        }
+    }
+    const prri = agencies.PRRI;
+    const prriAdmin = staff['alexis.ramos@prri.gov.ph'];
+    const base = { agency_id: prri.id, created_by: prriAdmin.id };
+
+    /* Agency applications */
+    for (const a of D.APPLICATIONS) {
+        if (await AgencyApplication.exists({ acronym: a.acronym })) continue;
+        const app = await AgencyApplication.create({
+            agency_id: a.status === 'approved' ? agencies[a.acronym]?.id ?? null : null,
+            reviewed_by: a.reviewed ? by : null,
+            agency_name: a.agency, acronym: a.acronym, agency_type: a.type, region: a.region,
+            contact_first_name: a.first, contact_middle_name: a.middle ?? null, contact_last_name: a.last,
+            contact_email: a.email, contact_phone: a.phone,
+            status: a.status, reason: a.reason ?? null,
+            submitted_at: at(a.submitted), reviewed_at: a.reviewed ? at(a.reviewed) : null,
+        });
+        // Sample documents are listed but have no file on the server
+        await ApplicationDocument.insertMany(a.docs.map((d) => ({
+            application_id: app.id, doc_kind: DOC_SLOT[d.slot], doc_label: d.kind, file_name: d.file, file_ref: `seed/${d.file}`, size_bytes: d.size,
+        })));
+        console.log(`Created application ${a.acronym}`);
+    }
+
+    /* PRRI partner directory and funding sources */
+    const partners = {};
+    for (const p of D.PARTNERS) partners[p.name] = await findOrCreate(PartnerAgency, { agency_id: prri.id, name: p.name }, { type: p.type, created_by: prriAdmin.id });
+    partners.self = await PartnerAgency.findOne({ agency_id: prri.id, is_self: true });
+    const funding = {};
+    for (const f of D.FUNDING) {
+        funding[f.name] = await findOrCreate(FundingSource, { agency_id: prri.id, name: f.name }, { partner_id: f.partner ? partners[f.partner].id : null, created_by: prriAdmin.id });
+    }
+
+    const typeId = async (agencyId, name, actor) => (await findOrCreate(ActivityType, { agency_id: agencyId, name }, { created_by: actor })).id;
+    const firstType = await ActivityType.findOne({ agency_id: prri.id });
+    await findOrCreate(AnnualBudget, { agency_id: prri.id, year: D.ANNUAL_BUDGET.year }, {
+        funding_source_id: funding['GAA 2025'].id, activity_type_id: firstType.id, amount: D.ANNUAL_BUDGET.amount, created_by: prriAdmin.id,
+    });
+
+    /* Activities */
+    const activities = {};
+    for (const a of D.ACTIVITIES) {
+        const agency = agencies[a.agency];
+        const actor = a.agency === 'PRRI' ? prriAdmin.id : by;
+        const extra = D.ACTIVITY_DETAILS[a.key];
+        const existing = await Activity.findOne({ agency_id: agency.id, title: a.title, start_date: a.start });
+        if (existing) { activities[a.key] = existing; continue; }
+
+        const activity = await Activity.create({
+            agency_id: agency.id,
+            activity_type_id: await typeId(agency.id, a.type, actor),
+            funding_source_id: a.funding ? funding[a.funding].id : null,
+            title: a.title, venue: a.venue, start_date: a.start, end_date: a.end,
+            max_participants: a.capacity, is_public: !!a.public, status: a.status,
+            join_code: `${a.agency}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+            description: extra?.description ?? null,
+            audience: extra?.audience ?? null,
+            topic: extra?.topics ?? null,
+            details: extra ? { lead: extra.lead, agencies: extra.agencies, documentation: extra.documentation, topics: extra.topics, programFlow: extra.programFlow } : {},
+            created_at: at(a.start),
+            created_by: actor,
+        });
+        activities[a.key] = activity;
+        if (extra) {
+            const lines = (list) => list.map((t, i) => ({ agency_id: agency.id, activity_id: activity.id, text: t, sort_order: i, created_by: actor }));
+            await ActivityObjective.insertMany(lines(extra.objectives));
+            await ActivityOutcome.insertMany(lines(extra.outcomes));
+            await ActivityPartner.insertMany(extra.partners.map((p) => ({
+                agency_id: agency.id, activity_id: activity.id, partner_id: partners[p.partner].id, role: p.role, notes: p.notes, created_by: actor,
+            })));
+        }
+        console.log(`Created activity ${a.agency}: ${a.title} (${a.start})`);
+    }
+
+    /* Budget lines and what was actually spent */
+    for (const [key, category, item, qty, unit, source, actual] of D.BUDGET_ITEMS) {
+        const activity = activities[key];
+        const categoryRow = await findOrCreate(BudgetCategory, { agency_id: prri.id, name: category }, { created_by: prriAdmin.id });
+        const line = await findOrCreate(BudgetItem, { activity_id: activity.id, description: item }, {
+            ...base, category_id: categoryRow.id, funding_source_id: funding[source].id, qty, unit_cost: unit,
+        });
+        if (actual !== undefined && !(await ActualCost.exists({ budget_item_id: line.id }))) {
+            await ActualCost.create({ agency_id: prri.id, budget_item_id: line.id, recorded_by: prriAdmin.id, amount: actual, incurred_on: activity.end_date });
+        }
+    }
+
+    /* Calendar plans */
+    for (const p of D.PLANS) {
+        await findOrCreate(CalendarEntry, { agency_id: prri.id, title: p.title }, {
+            created_by: prriAdmin.id, activity_type_id: await typeId(prri.id, p.type, prriAdmin.id), funding_source_id: funding[p.funding].id,
+            planned_start: p.start, planned_end: p.end, planned_venue: p.venue, status: 'planned', published: p.published,
+        });
+    }
+
+    /* Participants (mobile app users), their profiles and registrations */
+    const categories = Object.fromEntries((await ParticipantCategory.find({ agency_id: prri.id })).map((c) => [c.name, c.id]));
+    for (const p of D.PARTICIPANTS) {
+        const user = await createUser(p, { password: D.PARTICIPANT_PASSWORD, status: p.suspendedAccount ? 'suspended' : 'active' });
+        await findOrCreate(ParticipantProfile, { user_id: user.id }, { municipality: p.municipality, province: p.province, onboarded_at: at(p.joined) });
+        for (const shortName of ['PRRI', p.alsoIn].filter(Boolean)) {
+            await findOrCreate(AgencyMembership, { agency_id: agencies[shortName].id, user_id: user.id }, {
+                role_id: roles[shortName].Participant.id,
+                category_id: shortName === 'PRRI' ? categories[p.category] ?? null : null,
+                affiliation: p.affiliation,
+                status: p.status ?? 'active',
+                joined_at: at(p.joined),
+                created_by: user.id,
+            });
+        }
+        for (const key of p.activities) {
+            await findOrCreate(Registration, { activity_id: activities[key].id, user_id: user.id }, {
+                agency_id: prri.id, status: 'registered', registered_at: at(p.joined),
             });
         }
     }
 
-    /* Sample Agency Administrator */
-    const admin = await createUser(SAMPLE_ADMIN, false, 'sample agency administrator');
-    await findOrCreate(AgencyMembership, { agency_id: agency.id, user_id: admin.id }, {
-        role_id: roles['Agency Administrator'].id,
-        status: 'active',
-        joined_at: new Date(),
-        created_by: superAdmin.id,
-    });
+    /* Invite codes */
+    const participantRole = roles.PRRI.Participant;
+    for (const i of D.INVITES) {
+        await findOrCreate(Invitation, { code: i.code }, {
+            agency_id: prri.id, role_id: participantRole.id, category_id: i.category ? categories[i.category] : null,
+            expires_at: new Date(`${i.expires}T23:59:59+08:00`), max_uses: i.limit, created_by: prriAdmin.id,
+        });
+    }
 
-    /* Sample Committee Member */
-    const committee = await createUser(SAMPLE_COMMITTEE, false, 'sample committee member');
-    await findOrCreate(AgencyMembership, { agency_id: agency.id, user_id: committee.id }, {
-        role_id: roles['Committee Member'].id,
-        status: 'active',
-        joined_at: new Date(),
-        created_by: admin.id,
-    });
+    /* Notifications of the sample Agency Administrator (added once) */
+    if (!(await Notification.exists({ user_id: prriAdmin.id }))) {
+        await Notification.insertMany(D.NOTIFICATIONS.map((n) => ({
+            agency_id: prri.id, user_id: prriAdmin.id, title: n.title, body: n.body,
+            link: n.link.replace('{1}', activities[1].id),
+            created_at: new Date(Date.now() - n.minutesAgo * 60000),
+            read_at: n.read ? new Date() : null,
+        })));
+    }
+
+    /* Platform audit log (added once) */
+    for (const e of D.AUDIT) {
+        if (await AuditLog.exists({ action: e.action, target_label: e.target_label })) continue;
+        await AuditLog.create({
+            agency_id: e.agency ? agencies[e.agency].id : null, action: e.action, target_type: e.target_type, target_label: e.target_label,
+            created_at: new Date(e.at), created_by: by,
+        });
+    }
 
     console.log('Seed finished.');
 }

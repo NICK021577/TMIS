@@ -7,6 +7,7 @@ REST API for UniFyle (TMIS), built with Express 5 and a Supabase Postgres databa
 - [Getting started](#getting-started)
 - [Basics](#basics)
 - [Authentication](#authentication)
+- [Sessions, refresh and logout](#sessions-refresh-and-logout)
 - [Errors](#errors)
 - [Users](#users)
 - [Standard resource endpoints](#standard-resource-endpoints)
@@ -33,7 +34,7 @@ npm run dev             # starts the API with auto-reload (or: npm start)
 | `PORT` | no | Port to listen on. Default `8000`. |
 | `NODE_ENV` | no | `development` (default) or `production`. In production, error responses hide stack traces and the login cookie is `Secure`. |
 | `SALT` | no | bcrypt cost for password hashing. Default `10`. |
-| `ALLOWED_ORIGINS` | no | Comma-separated frontend URLs. Read by the config, but not applied yet; see [Known limitations](#known-limitations). |
+| `ALLOWED_ORIGINS` | no | Comma-separated frontend URLs allowed to call the API with the login cookie (CORS with `credentials: true`). When empty, every origin is allowed, which is only meant for development. |
 
 ### Database
 
@@ -41,26 +42,42 @@ You do not need to create tables by hand. When the server starts, each model che
 
 | Command | What it does |
 |---|---|
-| `npm run db:schema` | Creates any missing tables without starting the server. |
+| `npm run db:schema` | Creates any missing tables and brings existing ones up to date, without starting the server. |
 | `npm run db:seed` | Adds starter data. Safe to run again: existing records are left as they are. |
 | `npm run db:setup` | Both of the above. |
 
-The seed creates these **development-only** accounts. Change their passwords or delete them before real use.
+The seed loads the web console's former dummy data (`components/scripts/seedData.js`): the PRRI, DA-BAR and CATC agencies with their built-in roles and default lists, four agency applications, PRRI's partners, funding sources, activities, budget lines and actual costs, calendar plans, participants, invite codes and notifications. These **development-only** accounts are created. Change their passwords or delete them before real use.
 
 | Account | Email | Password |
 |---|---|---|
 | Super Admin | `superadmin@gmail.com` | `12345678` |
 | Agency Administrator (PRRI) | `alexis.ramos@prri.gov.ph` | `Prri-Admin-2026` |
 | Committee Member (PRRI) | `m.flores@prri.gov.ph` | `Prri-Committee-2026` |
+| Resource Person (PRRI), Committee Member (DA-BAR) | `a.lucero@prri.gov.ph` | `Unifyle-Demo-2026` |
+| Agency Administrator (DA-BAR) | `rina.mercado@dabar.gov.ph` | `Unifyle-Demo-2026` |
+| Agency Administrator (CATC) | `jmacaraeg@catc.gov.ph` | `Unifyle-Demo-2026` |
+| Participants (mobile app), e.g. | `juan.delacruz@email.com` | `Participant-2026` |
 
-It also creates the PRRI agency, its four built-in roles (Agency Administrator, Committee Member, Resource Person, Participant) and each role's default menus.
+The sample application documents are listed but have no file on the server, so opening one answers `404`.
 
-Missing tables are created, but existing tables are **not** changed. If you change a field in a model, update the column in Supabase yourself (or drop the table so it is recreated).
+`npm run db:schema` (and every server start) also brings tables that already existed up to date with their models (`components/utils/migrations.js`). Uploaded files are kept in `server/uploads/` (not committed).
+
+### Web console endpoints
+
+Besides the standard resource endpoints below, the web console uses three feature APIs that answer in the console's own shapes:
+
+| Base | Who | What |
+|---|---|---|
+| `/api/public` | anyone | `POST /applications` (Register your agency, documents as base64 data URLs), `GET /registration-rules`, `GET /files/branding/:name` |
+| `/api/platform` | Super Admin | `GET /state`; decide applications (approving creates the agency and its first Agency Administrator and returns a one-time temporary password); create, suspend and reactivate agencies; suspend accounts and memberships; reset passwords; global settings |
+| `/api/workspace` | agency staff (writes: Agency Administrator, some also Committee Member) | `GET /state`; profile, branding, participant categories, partners, funding sources, calendar plans, publishing, annual budget, activities with details and partners, budget lines and actual costs, participant invitations, invite codes, notifications |
+
+Missing tables are created automatically, but a model change does **not** alter a table that already exists. For that, add a step to `components/utils/migrations.js` (for example `addColumn('agency', 'description', 'text')`). The steps run on every server start and with `npm run db:schema`, and each one is safe to run again, so teammates' databases catch up by themselves.
 
 ## Basics
 
 - **Base URL:** `http://localhost:8000/api` (the port is `PORT` from `.env`).
-- **Format:** request and response bodies are JSON. Send `Content-Type: application/json`. Bodies larger than 1 MB are rejected.
+- **Format:** request and response bodies are JSON. Send `Content-Type: application/json`. Bodies larger than 1 MB are rejected, except on `/api/public` (40 MB, application documents) and `/api/workspace` (12 MB, branding images), which carry files as base64 data URLs.
 - **Field names** are `snake_case`, exactly as in the [resource reference](#resource-reference).
 - **IDs** are auto-increment integers assigned by the database. An `id` sent in a request body is ignored. Two resources use a different key: [`/api/participant-profiles`](#apiparticipant-profiles) uses `user_id` and [`/api/platform-settings`](#apiplatform-settings) uses `key`.
 - **Dates:** date-time fields are ISO 8601 strings (`2026-11-22T12:29:27.000Z`). Date-only fields use `YYYY-MM-DD` and time fields use `HH:MM`.
@@ -69,7 +86,9 @@ Missing tables are created, but existing tables are **not** changed. If you chan
 
 ## Authentication
 
-Every endpoint needs a logged-in user except `GET /api/health`, `POST /api/users/register` and `POST /api/users/login`.
+Every endpoint needs a logged-in user except `GET /api/health`, `POST /api/users/register`, `POST /api/users/login`, `POST /api/users/refresh`, `POST /api/users/logout` and everything under `/api/public`.
+
+A signed-in request is accepted only when its token is valid **and** its session is still open (not signed out, not expired) **and** the account is not suspended. Suspending an account therefore takes effect on its next request.
 
 ### Logging in
 
@@ -89,13 +108,16 @@ Every endpoint needs a logged-in user except `GET /api/health`, `POST /api/users
 | `password` | yes | |
 | `client` | yes | `web` or `mobile`. Anything else returns `400 Invalid client type`. |
 
-**`"client": "mobile"`:** the token comes back in the response body. It is valid for **1 hour**.
+**`"client": "mobile"`:** the tokens come back in the response body. `token` is valid for **24 hours**; `refreshToken` gets a new one (see [Sessions, refresh and logout](#sessions-refresh-and-logout)).
 
 ```json
 {
   "message": "Login successful",
   "user": { "id": 1, "email": "superadmin@gmail.com", "first_name": "Elena", "last_name": "Cruz", "is_super_admin": true, "...": "..." },
-  "token": "eyJhbGciOiJIUzI1NiIs..."
+  "token": "eyJhbGciOiJIUzI1NiIs...",
+  "refreshToken": "eyJhbGciOiJIUzI1NiIs...",
+  "expiresIn": 86400,
+  "refreshExpiresIn": 2592000
 }
 ```
 
@@ -105,7 +127,7 @@ Send it on every request:
 Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
 ```
 
-**`"client": "web"`:** the token is set as an `httpOnly` cookie named `token`, valid for **1 day**. The response body has `message` and `user` but no `token`. The browser sends the cookie automatically; use `credentials: 'include'` with `fetch` (or `withCredentials: true` with axios).
+**`"client": "web"`:** the token is set as an `httpOnly` cookie named `token`, valid for **24 hours**. The response body has `message`, `user`, `session` (the console's role, agency and menus) and `mustResetPassword`, but no `token`. Participants and people without an agency get `403` here; they sign in on the mobile app. The browser sends the cookie automatically; use `credentials: 'include'` with `fetch` (or `withCredentials: true` with axios).
 
 Login errors:
 
@@ -115,7 +137,7 @@ Login errors:
 | 401 | `Invalid credentials` | No account with that email or contact, or the password is wrong. |
 | 403 | `Account is suspended` | The user's `status` is `suspended`. |
 
-A successful login also updates the user's `last_sign_in_at`.
+A successful login opens a session (a row in `user_session`) and updates the user's `last_sign_in_at`.
 
 ### Roles
 
@@ -135,8 +157,39 @@ No endpoint can make someone a Super Admin. Set `is_super_admin` to `true` for t
 | Status | Body | When |
 |---|---|---|
 | 401 | `{"success": false, "message": "Authentication required"}` | No token was sent. |
-| 401 | `{"success": false, "message": "Invalid or expired token."}` | The token is invalid or has expired. Log in again. |
+| 401 | `{"success": false, "message": "Invalid or expired token."}` | The token is invalid or has expired (24 hours). Refresh it (mobile) or log in again. |
+| 401 | `{"success": false, "message": "Your session has ended. Sign in again."}` | The session was signed out (`logout`, `logout-all`), its password was changed on another device or reset by the Super Admin, or an old refresh token was reused. |
+| 403 | `{"success": false, "message": "Account is suspended"}` | The account was suspended. |
 | 403 | `{"message": "Access denied"}` | Logged in, but the endpoint needs the Super Admin role. |
+
+## Sessions, refresh and logout
+
+Every login opens a session for that browser or phone. Tokens carry the session id, so signing out ends that one session only.
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| `POST` | `/api/users/refresh` | Public (mobile) | Body `{ "refreshToken": "..." }`. Answers new `token`, `refreshToken`, `expiresIn`, `refreshExpiresIn`. |
+| `POST` | `/api/users/logout` | Public | Ends the current session: the web cookie, the `Authorization: Bearer` token, or `{ "refreshToken": "..." }` in the body. Clears the cookie. Always `200 {"message": "Logged out"}`, even if the session had already ended. |
+| `POST` | `/api/users/logout-all` | Logged in | Ends every session of the person (all browsers and phones). Answers `{ "message": "Signed out everywhere", "sessions": 3 }`. |
+| `GET` | `/api/users/verify` | Logged in, any role | Checks the token. Answers `{ "valid": true, "user": {...}, "role": "User", "mustResetPassword": false, "session": { "id", "client", "startedAt", "expiresAt" } }`. Use it when the mobile app opens. |
+| `GET` | `/api/users/me` | Logged in (web console) | The console's `session`: role, agency and menus. Participants get `403`. |
+| `POST` | `/api/users/change-password` | Logged in | Body `{ "current": "...", "next": "..." }` (at least 8 characters). Keeps this session and signs out every other one; also clears `must_reset_password`. |
+
+How the tokens behave:
+
+- **Access token** (`token`, and the web cookie): 24 hours. Send it as `Authorization: Bearer <token>` on mobile.
+- **Refresh token** (mobile only): the session stays open for 30 days after the last refresh. Each refresh answers a **new** refresh token and the previous one stops working. Sending an old refresh token again ends the whole session (it means the token was copied), so always keep the latest one.
+- A suspended account, a password reset by the Super Admin, `logout-all`, or a password change on another device all end the session; the next request answers `401` or `403`.
+
+Typical mobile flow:
+
+```
+1. POST /api/users/login   { email, password, client: "mobile" }   -> store token + refreshToken
+2. Call the API with       Authorization: Bearer <token>
+3. On 401 "Invalid or expired token."  POST /api/users/refresh { refreshToken }  -> store both new tokens, retry
+4. If refresh answers 401, send the person back to the login screen
+5. Sign out:               POST /api/users/logout  { refreshToken }  (with the Bearer header) -> delete both tokens
+```
 
 ## Errors
 
@@ -170,6 +223,12 @@ Base path: `/api/users`
 |---|---|---|---|
 | `POST` | `/api/users/register` | Public | Create an account. |
 | `POST` | `/api/users/login` | Public | Log in. See [Logging in](#logging-in). |
+| `POST` | `/api/users/refresh` | Public (mobile) | New tokens. See [Sessions, refresh and logout](#sessions-refresh-and-logout). |
+| `POST` | `/api/users/logout` | Public | End this session. |
+| `POST` | `/api/users/logout-all` | Any logged-in user | End every session of this person. |
+| `GET` | `/api/users/verify` | Any logged-in user | Check the token; who it belongs to. |
+| `GET` | `/api/users/me` | Any logged-in user (web console) | Role, agency and menus. |
+| `POST` | `/api/users/change-password` | Any logged-in user | Change the password. |
 | `GET` | `/api/users/:id` | Any logged-in user | Get one user. |
 | `GET` | `/api/users` | Super Admin | List all users. |
 | `DELETE` | `/api/users/:id` | Super Admin | Delete a user. Returns the deleted user. |
@@ -220,7 +279,7 @@ Every user endpoint returns users in this shape. The password is never included.
 }
 ```
 
-`status` is `active` or `suspended`. Suspended users cannot log in.
+`status` is `active` or `suspended`. Suspended users cannot log in, and their open sessions stop working.
 
 ## Standard resource endpoints
 
@@ -327,7 +386,8 @@ Application document · table `application_document` · Any logged-in user
 |---|---|---|---|
 | `id` | integer | auto | Assigned by the database. Ignored if sent. |
 | `application_id` | integer | yes | id of a `agency_application`; deleted together with its parent |
-| `doc_kind` | string (max 32) | yes | one of: `auth_letter`, `moa`, `valid_id` |
+| `doc_kind` | string (max 32) | yes | one of: `auth_letter`, `entity_proof`, `valid_id`, `moa` |
+| `doc_label` | string (max 100) |  | which document was uploaded, e.g. `Endorsement letter` |
 | `file_name` | string (max 255) | yes |  |
 | `file_ref` | string (max 500) | yes |  |
 | `size_bytes` | integer | yes |  |
@@ -423,6 +483,8 @@ Agency · table `agency` · Any logged-in user
 | `logo_url` | string (max 500) |  |  |
 | `cover_url` | string (max 500) |  |  |
 | `brand_color` | string (max 20) | yes |  |
+| `description` | string |  | short description (Settings → Branding) |
+| `brand` | JSON |  | brand colors: `{ preset, h, s, l, tint }` |
 | `welcomed_at` | date-time (ISO 8601) |  |  |
 | `created_at` | date-time (ISO 8601) | auto | defaults to now |
 | `created_by` | integer | auto | set to the logged-in user |
@@ -470,6 +532,7 @@ Participant category · table `participant_category` · Any logged-in user
 | `id` | integer | auto | Assigned by the database. Ignored if sent. |
 | `agency_id` | integer | yes | id of a `agency` |
 | `name` | string (max 255) | yes |  |
+| `archived` | boolean | no | default `false` |
 | `created_at` | date-time (ISO 8601) | auto | defaults to now |
 | `created_by` | integer | auto | set to the logged-in user |
 | `updated_at` | date-time (ISO 8601) | auto | set automatically on update |
@@ -751,6 +814,7 @@ Activity · table `activity` · Any logged-in user
 | `topic` | string (max 255) |  |  |
 | `description` | string |  |  |
 | `audience` | string (max 255) |  |  |
+| `details` | JSON |  | lead, partner summary, documentation, topics, program flow, `datesTbd` |
 | `max_participants` | integer |  |  |
 | `is_public` | boolean | no | default `false` |
 | `status` | string (max 50) | no | default `"draft"`; one of: `draft`, `upcoming`, `ongoing`, `completed`, `cancelled` |
@@ -1260,7 +1324,10 @@ Message · table `message` · Any logged-in user
 These are current gaps in the API, not bugs in your client:
 
 - **No filtering or paging on lists.** `GET` on a resource returns every row in the table. Filter on the client for now.
-- **No per-agency access control.** Any logged-in user can read and change records of every agency. Membership and role checks (`agency_membership`, `agency_role`) are not enforced by the API yet.
-- **Web login across domains.** The server uses `cors()` with default settings, so browsers will not send the login cookie from a different origin. Until CORS is configured with `credentials: true` and the `ALLOWED_ORIGINS` list, web clients must be served from the same origin as the API (or use a dev proxy), or use the mobile (Bearer token) flow.
-- **No logout, password change or user update endpoints yet.** To log out on the web, clear the `token` cookie on the client side; on mobile, discard the token.
-- **Mobile tokens expire after 1 hour.** There is no refresh endpoint; log in again.
+- **No per-agency access control on the standard resource endpoints.** Any logged-in user can read and change records of every agency through `/api/activities`, `/api/budget-items` and the rest. The web console uses the agency-scoped `/api/agency`, `/api/workspace` and `/api/platform` instead, which do check membership and role. Limit or remove the standard endpoints before real use.
+- **No email.** Approvals, rejections, "needs info", invitations and password resets do not send email; the temporary password is shown once to whoever made the change. Email templates in the platform settings are stored but unused.
+- **Platform security settings are stored, not enforced.** Password length rules, 2FA, sign-in lockout and session length from Global settings are not applied. There is no rate limiting on login or on `/api/public`.
+- **No password reset by email.** The console's "Forgot password" dialog sends nothing; a Super Admin can reset a password instead.
+- **Files are stored on the server's disk** in `server/uploads/`, not in cloud storage.
+- **Mobile app endpoints** (invite code redemption, profile onboarding, QR attendance, feedback, reentry plans, outputs) are not built yet beyond the standard resource endpoints.
+- **No endpoint for updating a user's name or contact** yet.

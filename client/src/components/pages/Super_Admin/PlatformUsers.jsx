@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { PageWrapper, PageHeader } from '../../layout/PageWrapper';
 import { Avatar, Badge, Button, Callout, Cell, DataTable, Drawer, Icon, KeyValue, Metric, Panel, SearchInput, Select, Tabs } from '../../ui';
 import { usePlatform } from '../../../hooks/usePlatform';
-import { PLATFORM_ADMINS, ROLES } from '../../../data/platformData';
+import { ROLES } from '../../../data/platformData';
 
 const STAFF_ROLES = ROLES.filter((r) => r !== 'Participant');
 const STATUSES = ['Active', 'Invited', 'Suspended'];
@@ -30,6 +30,7 @@ const isLastAdmin = (accounts, acc, m) =>
 /* ───────────── platform admins ───────────── */
 
 function Admins() {
+  const { admins } = usePlatform();
   const columns = [
     { key: 'name', label: 'Name', render: (u) => <div className="flex items-center gap-3"><Avatar name={u.name} size="sm" /><Cell title={u.name} sub={u.email} /></div> },
     { key: 'role', label: 'Role' },
@@ -40,7 +41,7 @@ function Admins() {
     <div className="space-y-4">
       <Callout tone="info" icon="lock">Platform administrator accounts are dedicated: they are not members of any agency and never see an agency’s private records.</Callout>
       <Panel pad={false} className="overflow-hidden">
-        <DataTable columns={columns} rows={PLATFORM_ADMINS} />
+        <DataTable columns={columns} rows={admins} />
       </Panel>
     </div>
   );
@@ -63,7 +64,7 @@ function AccountDrawer({ id, onClose }) {
     if (ok) toggleAccount(acc);
   };
   const onReset = async () => {
-    if (await confirm({ tone: 'warn', title: 'Send a password reset?', message: `A reset link will be emailed to ${acc.email}.`, confirmLabel: 'Send reset email' })) resetPassword(acc);
+    if (await confirm({ tone: 'warn', title: 'Reset this password?', message: `${acc.name} gets a new temporary password, shown to you once, and chooses their own at the next sign-in.`, detail: 'Their current password stops working right away.', confirmLabel: 'Reset password' })) resetPassword(acc);
   };
   const onToggleMembership = async (m) => {
     const off = m.status !== 'Suspended';

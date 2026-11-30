@@ -196,7 +196,7 @@ export default function AgencyPage({ notify }) {
 
                 {tab === 'contact' && (
                   <motion.div key="contact" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="glass max-w-[620px] divide-y divide-[var(--glass-divider)] rounded-2xl">
-                    {[['mail', 'Email', AGENCY.contact, `mailto:${AGENCY.contact}`], ['location', 'Region', AGENCY.region, null], ['link', 'Page link', link, link]].map(([icon, label, val, href]) => (
+                    {[['mail', 'Email', profile.contact || '—', profile.contact ? `mailto:${profile.contact}` : null], ['location', 'Region', profile.region, null], ['link', 'Page link', link, link]].map(([icon, label, val, href]) => (
                       <div key={label} className="flex items-center gap-4 px-6 py-4">
                         <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-xl bg-brand-100 text-brand-700"><Icon name={icon} size={17} /></span>
                         <div className="min-w-0"><small className="block text-xs text-ink-500">{label}</small>{href ? <a href={href} className="block truncate text-[14px] font-medium text-ink-950 hover:text-brand-700">{val}</a> : <strong className="block text-[14px] font-medium text-ink-950">{val}</strong>}</div>

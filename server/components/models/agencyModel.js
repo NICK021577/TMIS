@@ -16,6 +16,8 @@ const AgencyModel = new Schema({
     logo_url: { type: String, trim: true, maxlength: 500 },
     cover_url: { type: String, trim: true, maxlength: 500 },
     brand_color: { type: String, required: true, trim: true, maxlength: 20 },
+    description: { type: String, trim: true },
+    brand: { type: Schema.Types.Mixed },
     welcomed_at: { type: Date },
     created_at: { type: Date, required: true, default: Date.now },
     created_by: { type: Number, integer: true, required: true, ref: 'user' },

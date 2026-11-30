@@ -33,10 +33,11 @@ function AddUserDrawer({ roles, onClose, onAdd }) {
 }
 
 /** Shown once: the temporary password cannot be read again after this window closes. */
-function CredentialsModal({ email, password, onClose }) {
+/** Shows a new account's sign-in details once. Also used by the platform console (approved applications, password resets). */
+export function CredentialsModal({ email, password, onClose, title = 'Account created', subtitle = 'Share these sign-in details with the person' }) {
   const [copied, setCopied] = useState(false);
   return (
-    <Modal title="Account created" subtitle="Share these sign-in details with the person" onClose={onClose} width={480}
+    <Modal title={title} subtitle={subtitle} onClose={onClose} width={480}
       footer={<><span /><Button onClick={onClose}>Done</Button></>}>
       <div className="space-y-4 pb-2">
         <dl className="glass-inset space-y-3 rounded-2xl p-4 text-[13px]">

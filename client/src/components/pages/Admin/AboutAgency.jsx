@@ -28,7 +28,7 @@ export default function AboutAgency({ notify }) {
           <AgencyMark size={80} className="-mt-10 ring-4 ring-white" />
           <div className="min-w-0 flex-1 pt-3">
             <h2 className="text-xl font-medium tracking-[-0.4px] text-ink-950">{profile.name}</h2>
-            <p className="mt-1 text-[13px] text-ink-500">{profile.shortName} · {AGENCY.region} · {AGENCY.contact}</p>
+            <p className="mt-1 text-[13px] text-ink-500">{profile.shortName} · {profile.region}{profile.contact ? ` · ${profile.contact}` : ''}</p>
           </div>
           <div className="glass-inset rounded-xl px-4 py-2 text-center">
             <strong className="block text-lg font-medium leading-none text-ink-950">{AGENCY.subscribers}</strong>

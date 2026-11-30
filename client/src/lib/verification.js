@@ -73,4 +73,11 @@ export function docSlots(type, email) {
 export const missingSlots = (type, email, have) =>
   docSlots(type, email).filter((s) => s.required && !s.auto && !have(s.id));
 
-export const FILE_RULES = { maxMb: 5, ext: ['pdf', 'jpg', 'jpeg', 'png'], accept: '.pdf,.jpg,.jpeg,.png' };
+/** Philippine regions, grouped by island group. */
+export const REGIONS = {
+  Luzon:    ['NCR', 'CAR', 'Region I', 'Region II', 'Region III', 'Region IV-A', 'MIMAROPA', 'Region V'],
+  Visayas:  ['Region VI', 'Region VII', 'Region VIII'],
+  Mindanao: ['Region IX', 'Region X', 'Region XI', 'Region XII', 'Region XIII', 'BARMM'],
+};
+
+export const FILE_RULES ={ maxMb: 5, ext: ['pdf', 'jpg', 'jpeg', 'png'], accept: '.pdf,.jpg,.jpeg,.png' };

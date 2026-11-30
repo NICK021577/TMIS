@@ -4,14 +4,14 @@ import { ActionIcon, Badge, Button, Callout, DataTable, Drawer, Field, Icon, Met
 import { useEditing } from './editContext';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../hooks/useStore';
-import { BUDGET_CATEGORIES, peso } from '../../data/mockData';
+import { peso } from '../../data/mockData';
 import { estOf } from '../../lib/budgetModel';
 
 const RESOURCES = ['None', 'Rubber seedlings', 'Fertilizer', 'Training kits', 'Venue'];
 const todayStr = '2025-06-18';
 
 function AddItemDrawer({ activityId, onClose }) {
-  const { addItem, notify, fundingNames } = useStore();
+  const { addItem, notify, fundingNames, budgetCategories: BUDGET_CATEGORIES } = useStore();
   const [f, setF] = useState({ category: BUDGET_CATEGORIES[0], item: '', qty: 1, unit: 0, funding: fundingNames[0] ?? '', resource: 'None' });
   const est = Number(f.qty) * Number(f.unit);
   return (

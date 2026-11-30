@@ -24,10 +24,11 @@ export default function PartnerSelect({ value, onChange, noneLabel, placeholder 
     onChange(v === '' ? null : Number.isNaN(Number(v)) ? v : Number(v));
   };
   const close = () => { setAdding(false); setName(''); setType(AGENCY_TYPES[0]); };
-  const save = (e) => {
+  const save = async (e) => {
     e?.preventDefault();
     if (!name.trim()) return;
-    onChange(addPartner(name, type));   // a name that already exists reuses that partner
+    const id = await addPartner(name, type);   // a name that already exists reuses that partner
+    if (id != null) onChange(id);
     close();
   };
 

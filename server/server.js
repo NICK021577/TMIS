@@ -60,14 +60,21 @@ const MessageGroupRoutes = require('./components/router/messageGroupRouter');
 const GroupMemberRoutes = require('./components/router/groupMemberRouter');
 const MessageRoutes = require('./components/router/messageRouter');
 const AgencySettingsRoutes = require('./components/router/agencySettingsRouter');
+const PublicRoutes = require('./components/router/publicRouter');
+const PlatformRoutes = require('./components/router/platformRouter');
+const WorkspaceRoutes = require('./components/router/workspaceRouter');
+const { applyMigrations } = require('./components/utils/migrations');
 
 const app = express();
 
 // credentials: true lets the browser send the httpOnly session cookie from the web console
 app.use(cors({ origin: ALLOWED_ORIGINS.length ? ALLOWED_ORIGINS : true, credentials: true }));
+app.use(cookieParser());
+// Register your agency (public) sends documents inside the body, so it reads larger bodies; mount it before the 1 MB parser
+app.use('/api/public', PublicRoutes);
+app.use('/api/workspace', WorkspaceRoutes);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
-app.use(cookieParser());
 
 // Use the Routes
 app.use('/api/users', UserRoutes);
@@ -124,6 +131,7 @@ app.use('/api/message-groups', MessageGroupRoutes);
 app.use('/api/group-members', GroupMemberRoutes);
 app.use('/api/messages', MessageRoutes);
 app.use('/api/agency', AgencySettingsRoutes);
+app.use('/api/platform', PlatformRoutes);
 
 app.get('/api/health', async (req, res) => {
   res.status(200).json({ status: 'OK' });
@@ -134,6 +142,8 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 connectDB();
+// Bring tables that already existed up to date with their models (safe to run on every start)
+applyMigrations().catch((error) => console.error(`Migrations failed: ${error.message}`));
 // Connect to Database, then start listening.
 // Missing tables are created by the models themselves when they are loaded (like Mongoose's autoCreate).
 app.listen(PORT, (error) => {

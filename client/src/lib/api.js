@@ -9,6 +9,11 @@
  */
 const BASE = import.meta.env.VITE_API_URL || '/api';
 
+/** Fired when the server says the session has ended (expired after 24 h, signed out elsewhere, suspended). AuthContext signs out. */
+export const SESSION_ENDED = 'unifyle:session-ended';
+// a wrong password at sign-in is also a 401, but it is not an ended session
+const NOT_A_SESSION = ['/users/login', '/users/logout', '/users/refresh'];
+
 function fail(message, status) {
   const err = new Error(message);
   err.status = status;
@@ -28,6 +33,7 @@ export async function api(path, { method = 'GET', body } = {}) {
     throw fail('Cannot reach the server. Check that it is running.', 0);
   }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !NOT_A_SESSION.includes(path)) window.dispatchEvent(new Event(SESSION_ENDED));
   if (!res.ok) throw fail(data.message || data.error || 'Something went wrong. Try again.', res.status);
   return data;
 }

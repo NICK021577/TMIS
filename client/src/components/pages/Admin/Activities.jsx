@@ -5,7 +5,6 @@ import { Badge, Button, Cell, DataTable, Icon, Metric, Modal, Panel, ProgressBar
 import CreateWizard from '../../activity/CreateWizard';
 import { useAuth } from '../../../context/AuthContext';
 import { useStore } from '../../../hooks/useStore';
-import { ACTIVITY_SUMMARY } from '../../../data/mockData';
 import { formatRange } from '../../../lib/budgetModel';
 
 export default function Activities() {
@@ -69,10 +68,10 @@ export default function Activities() {
       </PageHeader>
 
       <div className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <Metric label="All activities" value={ACTIVITY_SUMMARY.all + (activities.length - 4)} />
-        <Metric label="Upcoming" value={ACTIVITY_SUMMARY.upcoming + activities.filter((a, i) => i < activities.length - 4 && a.status === 'Upcoming').length} />
-        <Metric label="Ongoing" value={ACTIVITY_SUMMARY.ongoing} tone="brand" />
-        <Metric label="Completed" value={ACTIVITY_SUMMARY.completed} />
+        <Metric label="All activities" value={activities.length} />
+        <Metric label="Upcoming" value={activities.filter((a) => a.status === 'Upcoming').length} />
+        <Metric label="Ongoing" value={activities.filter((a) => a.status === 'Ongoing').length} tone="brand" />
+        <Metric label="Completed" value={activities.filter((a) => a.status === 'Completed').length} />
       </div>
 
       <Tabs tabs={['All', 'Upcoming', 'Ongoing', 'Completed', 'Draft']} value={tab} onChange={setTab} />

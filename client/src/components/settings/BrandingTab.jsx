@@ -39,8 +39,14 @@ function ParticipantPreview() {
   );
 }
 
+const readDataUrl = (file) => new Promise((resolve) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.readAsDataURL(file);
+});
+
 export default function BrandingTab({ readOnly, notify }) {
-  const { profile, setProfile, brand, setBrand, logo, setLogo, cover, setCover } = useStore();
+  const { profile, brand, setBrand, logo, setLogo, cover, setCover, saveBranding } = useStore();
   const confirm = useConfirm();
   const fileRef = useRef(null);
   const coverRef = useRef(null);
@@ -56,8 +62,8 @@ export default function BrandingTab({ readOnly, notify }) {
   const latest = useRef({ dirty, saved, setBrand, setLogo, setCover });
   latest.current = { dirty, saved, setBrand, setLogo, setCover };
   const revert = () => { setBrand(saved.brand); setLogo(saved.logo); setCover(saved.cover); setCoverError(''); setName(saved.name); setDesc(saved.desc); setHex(hslToHex(saved.brand.h, saved.brand.s, clampShade(saved.brand.l))); };
-  const save = () => {
-    setProfile({ ...profile, name, description: desc });
+  const save = async () => {
+    if (!(await saveBranding({ name, description: desc, brand, logo, cover }))) return;
     setSaved({ brand, logo, cover, name, desc });
     setEditing(false);
     notify?.('Branding saved. Your sidebar and participant pages are updated');
@@ -81,9 +87,11 @@ export default function BrandingTab({ readOnly, notify }) {
   const onFile = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setLogo(URL.createObjectURL(file));
-    notify?.('Logo previewed. Save to keep it');
     e.target.value = '';
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { notify?.('Use a PNG, JPG or WebP image for the logo.'); return; }
+    if (file.size > 5 * 1048576) { notify?.('The logo is larger than 5 MB.'); return; }
+    // Kept as a data URL so it can be uploaded when the branding is saved
+    readDataUrl(file).then((url) => { setLogo(url); notify?.('Logo previewed. Save to keep it'); });
   };
 
   const onCover = (e) => {
@@ -93,8 +101,7 @@ export default function BrandingTab({ readOnly, notify }) {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { setCoverError('Use a PNG, JPG or WebP image.'); return; }
     if (file.size > 5 * 1048576) { setCoverError('The image is larger than 5 MB.'); return; }
     setCoverError('');
-    setCover(URL.createObjectURL(file));
-    notify?.('Cover photo previewed. Save to keep it');
+    readDataUrl(file).then((url) => { setCover(url); notify?.('Cover photo previewed. Save to keep it'); });
   };
 
   const swatches = scale(brand);

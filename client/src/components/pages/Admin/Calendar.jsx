@@ -6,7 +6,7 @@ import { Badge, Button, Callout, Drawer, Field, IconButton, KeyValue, Modal, Pan
 import { useAuth } from '../../../context/AuthContext';
 import { useStore } from '../../../hooks/useStore';
 import CreateWizard from '../../activity/CreateWizard';
-import { ACTIVITY_TYPES, TODAY_ISO, peso } from '../../../data/mockData';
+import { TODAY_ISO, peso } from '../../../data/mockData';
 import { MONTH_NAMES, buildEvents, formatRange, overlapsFor } from '../../../lib/budgetModel';
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -21,7 +21,7 @@ const TYPE_COLOR = {
 const colorOf = (t) => TYPE_COLOR[t] ?? { chip: 'bg-white text-ink-700', dot: 'bg-ink-400' };
 
 function PlanModal({ onClose }) {
-  const { addPlan, notify, fundingNames } = useStore();
+  const { addPlan, notify, fundingNames, activityTypes: ACTIVITY_TYPES } = useStore();
   const [f, setF] = useState({ title: '', type: ACTIVITY_TYPES[0], funding: fundingNames[0] ?? '', start: '', end: '', venue: '' });
   const ok = f.title.trim() && f.start && f.end && f.end >= f.start;
   return (
@@ -91,7 +91,7 @@ function EventDrawer({ event, events, isAdmin, onClose, onTurnInto }) {
 
 export default function Calendar() {
   const { role } = useAuth();
-  const { activities, items, plans, published, removePlan, allFundingNames } = useStore();
+  const { activities, items, plans, published, removePlan, allFundingNames, activityTypes: ACTIVITY_TYPES } = useStore();
   const isAdmin = role === 'Agency Administrator' || role === 'Super Admin';
 
   const [month, setMonth] = useState(5);

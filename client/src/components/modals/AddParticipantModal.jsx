@@ -25,11 +25,12 @@ export default function AddParticipantModal({ activity, onClose }) {
 
   const valid = EMAIL_PATTERN.test(email.trim());
 
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
     setTouched(true);
     if (!valid) return;
-    const result = invitePerson({ email, category, activityId: activity?.id });
+    const result = await invitePerson({ email, category, activityId: activity?.id });
+    if (!result) return;   // the toast already says why
     notify?.(result === 'exists'
       ? `${email.trim()} is already in the registry${activity ? ' and was added to this activity' : ''}`
       : `Invitation sent to ${email.trim()}`);

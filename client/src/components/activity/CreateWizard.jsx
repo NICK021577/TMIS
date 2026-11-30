@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Badge, Button, Callout, Field, Icon, Modal, inputCls, textareaCls } from '../ui';
 import { useStore } from '../../hooks/useStore';
-import { ACTIVITY_TYPES, BUDGET_CATEGORIES, peso } from '../../data/mockData';
+import { peso } from '../../data/mockData';
 import { ROLE_OPTIONS } from '../../data/workspaceData';
 import { estOf, formatRange } from '../../lib/budgetModel';
 import PartnerSelect from '../shared/PartnerSelect';
@@ -10,7 +10,7 @@ const STEPS = ['Basics', 'Plan & agencies', 'Allocated budget', 'Required docume
 const REQUIRED_DOCS = ['Proposal', 'Approval memo', 'Program of activities', 'Budget breakdown'];
 
 const empty = {
-  title: '', type: ACTIVITY_TYPES[0], funding: '', start: '', end: '', venue: '', lead: 'Alexis Ramos',
+  title: '', type: '', funding: '', start: '', end: '', venue: '', lead: 'Alexis Ramos',
   target: 40, description: '', openToAll: true, audience: [], location: '',
   topics: '', objectives: '', outcomes: '',
   agencies: [],
@@ -18,11 +18,11 @@ const empty = {
 };
 
 export default function CreateWizard({ onClose, prefill, onCreated }) {
-  const { items, annual, createActivity, notify, categories, fundingNames, partners } = useStore();
+  const { items, annual, createActivity, notify, categories, fundingNames, partners, activityTypes: ACTIVITY_TYPES, budgetCategories: BUDGET_CATEGORIES } = useStore();
   const [step, setStep] = useState(0);
   // The agency itself is the default Implementing partner, and the first funding source is preselected
   const ownId = partners.find((p) => p.own)?.id ?? null;
-  const [f, setF] = useState({ ...empty, funding: fundingNames[0] ?? '', agencies: [{ partnerId: ownId, role: 'Implementing' }], ...prefill });
+  const [f, setF] = useState({ ...empty, type: ACTIVITY_TYPES[0] ?? '', funding: fundingNames[0] ?? '', agencies: [{ partnerId: ownId, role: 'Implementing' }], ...prefill });
   const [line, setLine] = useState({ category: BUDGET_CATEGORIES[0], item: '', qty: 1, unit: '' });
   const set = (patch) => setF((p) => ({ ...p, ...patch }));
 
@@ -43,7 +43,7 @@ export default function CreateWizard({ onClose, prefill, onCreated }) {
     title: f.title.trim(), type: f.type, venue: f.venue.trim(), status,
     date: f.start && f.end ? formatRange(f.start, f.end) : 'Dates to be set',
     dateShort: f.start ? `${['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][Number(f.start.slice(5, 7)) - 1]} ${f.start.slice(8)}` : 'TBD',
-    participants: 0, capacity: Number(f.target) || 0, tenant: 'PRRI',
+    participants: 0, capacity: Number(f.target) || 0, start: f.start, end: f.end,
   });
 
   const partnerRows = () => f.agencies.filter((a) => a.partnerId != null).map((a) => ({ partnerId: a.partnerId, role: a.role }));

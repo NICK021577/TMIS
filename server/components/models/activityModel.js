@@ -16,6 +16,7 @@ const ActivityModel = new Schema({
     audience: { type: String, trim: true, maxlength: 255 },
     max_participants: { type: Number, integer: true },
     is_public: { type: Boolean, required: true, default: false },
+    details: { type: Schema.Types.Mixed },
     status: { type: String, required: true, trim: true, maxlength: 50, enum: ['draft', 'upcoming', 'ongoing', 'completed', 'cancelled'], default: 'draft' },
     join_code: { type: String, required: true, unique: true, trim: true, maxlength: 32 },
     created_at: { type: Date, required: true, default: Date.now },

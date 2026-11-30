@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { SESSION_ENDED, api } from '../lib/api';
 
 /**
  * Roles in the system:
@@ -31,6 +31,13 @@ export function AuthProvider({ children }) {
     setUser(null);
     try { sessionStorage.removeItem(KEY); } catch { /* storage unavailable */ }
   }
+
+  // The server ended the session (24 hours passed, signed out on another tab, suspended): back to sign-in
+  useEffect(() => {
+    const ended = () => { setUser(null); try { sessionStorage.removeItem(KEY); } catch { /* storage unavailable */ } };
+    window.addEventListener(SESSION_ENDED, ended);
+    return () => window.removeEventListener(SESSION_ENDED, ended);
+  }, []);
 
   // Refresh the role and menus from the server (an administrator may have changed them), and drop a session the
   // server no longer accepts (expired, suspended). A server that cannot be reached keeps the saved session.

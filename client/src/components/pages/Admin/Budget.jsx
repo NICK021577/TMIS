@@ -4,7 +4,7 @@ import { PageWrapper, PageHeader, SectionLabel } from '../../layout/PageWrapper'
 import { BarChart, Badge, Button, DataTable, Donut, Field, Icon, Legend, Metric, Modal, Panel, PanelTitle, Select, inputCls } from '../../ui';
 import { useAuth } from '../../../context/AuthContext';
 import { useStore } from '../../../hooks/useStore';
-import { ACTIVITY_TYPES, BUDGET_CATEGORIES, peso } from '../../../data/mockData';
+import { peso } from '../../../data/mockData';
 import { MONTH_NAMES, activityInRange, estOf, parseRange } from '../../../lib/budgetModel';
 import { ActivityPicker, PeriodFilter } from '../../shared/Filters';
 
@@ -62,7 +62,7 @@ const CATEGORY_COLORS = ['#6a43d8', '#4a82ee', '#34d399', '#fbbf24', '#f472b6', 
 export default function Budget() {
   const navigate = useNavigate();
   const { role } = useAuth();
-  const { activities, items, plans, annual, allFundingNames } = useStore();
+  const { activities, items, plans, annual, allFundingNames, activityTypes: ACTIVITY_TYPES, budgetCategories: BUDGET_CATEGORIES } = useStore();
   const [period, setPeriod] = useState({ from: '', to: '' });
   const [pick, setPick] = useState('all');
   const [type, setType] = useState('all');

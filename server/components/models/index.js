@@ -2,6 +2,7 @@
 // Generated from db/schema.sql.
 
 const User = require('./userModel');
+const UserSession = require('./userSessionModel');
 const Agency = require('./agencyModel');
 const AgencyApplication = require('./agencyApplicationModel');
 const ApplicationDocument = require('./applicationDocumentModel');
@@ -57,6 +58,7 @@ const Message = require('./messageModel');
 
 const models = {
     User,
+    UserSession,
     Agency,
     AgencyApplication,
     ApplicationDocument,

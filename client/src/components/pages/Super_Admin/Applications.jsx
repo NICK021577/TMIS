@@ -7,7 +7,7 @@ import { docSlots } from '../../../lib/verification';
 import { usePlatform } from '../../../hooks/usePlatform';
 
 function ReviewDrawer({ app, onClose }) {
-  const { decideApplication, notify } = usePlatform();
+  const { decideApplication, openDocument } = usePlatform();
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const closed = app.status === 'Approved' || app.status === 'Rejected';
@@ -44,6 +44,7 @@ function ReviewDrawer({ app, onClose }) {
     <Drawer title={app.agency} subtitle={`${app.acronym} · ${app.type} · ${app.region}`} onClose={onClose} footer={footer} width={540}>
       <KeyValue rows={[
         ['Status', <Badge key="s" value={app.status} />],
+        ['Reference', app.reference],
         ['Submitted', app.submitted],
       ]} />
 
@@ -99,8 +100,8 @@ function ReviewDrawer({ app, onClose }) {
                 </span>
                 {doc && (
                   <>
-                    <ActionIcon icon="eye" label="View document" onClick={() => notify?.(`Opening ${doc.file}`)} />
-                    <ActionIcon icon="download" label="Download" tone="brand" onClick={() => notify?.(`Downloading ${doc.file}`)} />
+                    <ActionIcon icon="eye" label="View document" onClick={() => openDocument(app, doc, true)} />
+                    <ActionIcon icon="download" label="Download" tone="brand" onClick={() => openDocument(app, doc, false)} />
                   </>
                 )}
               </li>
