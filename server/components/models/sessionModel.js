@@ -23,6 +23,8 @@ const SessionModel = new Schema({
     created_by: { type: Number, integer: true, required: true, ref: 'user' },
     updated_at: { type: Date, onUpdate: Date.now },
     updated_by: { type: Number, integer: true, ref: 'user' },
-}, { unique: [['activity_id', 'session_date', 'period']] });
+});
+// No unique key on (activity_id, session_date, period): a morning or afternoon can hold several sessions,
+// each with its own venue.
 
 module.exports = models.session || model('session', SessionModel);

@@ -6,9 +6,10 @@ const FeedbackQuestionModel = new Schema({
     agency_id: { type: Number, integer: true, required: true, ref: 'agency' },
     activity_id: { type: Number, integer: true, required: true, ref: 'activity' },
     text: { type: String, required: true, trim: true, maxlength: 500 },
-    qtype: { type: String, required: true, trim: true, maxlength: 20, enum: ['rating', 'choice', 'text'] },
+    form_date: { type: Date, sqlType: 'date' }, // one form per day, sent after each session of that day
+    qtype: { type: String, required: true, trim: true, maxlength: 20, enum: ['rating', 'stars', 'emoji', 'agree', 'scale10', 'thumbs', 'choice', 'text'] },
     criterion: { type: String, trim: true, maxlength: 20, enum: ['overall', 'content', 'speaker', 'venue', 'recommend'] },
-    options: { type: Schema.Types.Mixed },
+    options: { type: Schema.Types.Mixed }, // the choices, or the quick tags of a thumbs question
     required: { type: Boolean, required: true, default: false },
     sort_order: { type: Number, integer: true, required: true, default: 0 },
     created_at: { type: Date, required: true, default: Date.now },

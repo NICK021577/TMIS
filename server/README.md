@@ -972,7 +972,7 @@ Session · table `session` · Any logged-in user
 | `updated_at` | date-time (ISO 8601) | auto | set automatically on update |
 | `updated_by` | integer | auto | set to the logged-in user on update |
 
-The combination `activity_id` + `session_date` + `period` must be unique.
+A day can have several sessions in the same AM or PM period, each with its own venue.
 
 #### `/api/attendance`
 
@@ -1025,6 +1025,9 @@ Document · table `document` · Any logged-in user
 | `file_name` | string (max 255) | yes |  |
 | `file_ref` | string (max 500) | yes |  |
 | `size_bytes` | integer | yes |  |
+| `attendance_date` | date (`YYYY-MM-DD`) |  | paper attendance sheet: the day it covers |
+| `period` | string (max 10) |  | one of: `AM`, `PM`; empty = whole day (or use `session_id`) |
+| `note` | string (max 255) |  |  |
 | `uploaded_at` | date-time (ISO 8601) | yes |  |
 
 #### `/api/feedback-questions`
@@ -1037,9 +1040,10 @@ Feedback question · table `feedback_question` · Any logged-in user
 | `agency_id` | integer | yes | id of a `agency` |
 | `activity_id` | integer | yes | id of a `activity` |
 | `text` | string (max 500) | yes |  |
-| `qtype` | string (max 20) | yes | one of: `rating`, `choice`, `text` |
+| `form_date` | date (`YYYY-MM-DD`) |  | the day of the form; it is sent after each session that day |
+| `qtype` | string (max 20) | yes | one of: `rating`, `stars`, `emoji`, `agree`, `scale10`, `thumbs`, `choice`, `text` |
 | `criterion` | string (max 20) |  | one of: `overall`, `content`, `speaker`, `venue`, `recommend` |
-| `options` | JSON |  |  |
+| `options` | JSON |  | the choices, or the quick tags of a `thumbs` question |
 | `required` | boolean | no | default `false` |
 | `sort_order` | integer | no | default `0` |
 | `created_at` | date-time (ISO 8601) | auto | defaults to now |
@@ -1075,8 +1079,9 @@ Feedback answer · table `feedback_answer` · Any logged-in user
 | `agency_id` | integer | yes | id of a `agency` |
 | `feedback_id` | integer | yes | id of a `feedback`; deleted together with its parent |
 | `question_id` | integer | yes | id of a `feedback_question` |
-| `rating_value` | integer |  |  |
-| `text_value` | string |  |  |
+| `rating_value` | integer |  | 1 to 5, 0 to 10 (`scale10`), or 1 / 0 for thumbs up / down |
+| `text_value` | string |  | written answer or chosen option |
+| `tags` | JSON |  | list of quick tags picked on a `thumbs` question |
 
 The combination `feedback_id` + `question_id` must be unique.
 

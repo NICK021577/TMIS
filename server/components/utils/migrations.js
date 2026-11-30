@@ -3,6 +3,10 @@ const ApplicationDocument = require('../models/applicationDocumentModel');
 const ParticipantCategory = require('../models/participantCategoryModel');
 const Agency = require('../models/agencyModel');
 const Activity = require('../models/activityModel');
+const Session = require('../models/sessionModel');
+const Document = require('../models/documentModel');
+const FeedbackQuestion = require('../models/feedbackQuestionModel');
+const FeedbackAnswer = require('../models/feedbackAnswerModel');
 
 /** Adds a column unless it is already there (quietly, without a Postgres notice). */
 async function addColumn(table, column, definition) {
@@ -43,6 +47,35 @@ const STEPS = [
         name: 'activity: details (lead, partner summary, documentation, program flow)',
         models: [Activity],
         run: () => addColumn('activity', 'details', 'jsonb'),
+    },
+    {
+        name: 'session: several sessions in one AM or PM',
+        models: [Session],
+        run: async () => {
+            const [old] = await sql`select 1 from pg_constraint
+                where conrelid = to_regclass('session') and conname = 'session_activity_id_session_date_period_key'`;
+            if (old) await sql`alter table session drop constraint session_activity_id_session_date_period_key`;
+        },
+    },
+    {
+        name: 'document: paper attendance sheets',
+        models: [Document],
+        run: async () => {
+            await addColumn('document', 'attendance_date', 'date');
+            await addColumn('document', 'period', "varchar(10) check (period in ('AM', 'PM'))");
+            await addColumn('document', 'note', 'varchar(255)');
+        },
+    },
+    {
+        name: 'feedback: one form per day, new question types and quick tags',
+        models: [FeedbackQuestion, FeedbackAnswer],
+        run: async () => {
+            await addColumn('feedback_question', 'form_date', 'date');
+            await sql`alter table feedback_question drop constraint if exists feedback_question_qtype_check`;
+            await sql`alter table feedback_question add constraint feedback_question_qtype_check
+                check (qtype in ('rating', 'stars', 'emoji', 'agree', 'scale10', 'thumbs', 'choice', 'text'))`;
+            await addColumn('feedback_answer', 'tags', 'jsonb');
+        },
     },
 ];
 

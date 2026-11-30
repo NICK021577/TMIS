@@ -11,6 +11,10 @@ const DocumentModel = new Schema({
     file_name: { type: String, required: true, trim: true, maxlength: 255 },
     file_ref: { type: String, required: true, trim: true, maxlength: 500 },
     size_bytes: { type: Number, integer: true, required: true },
+    // Paper attendance sheets: the day and AM/PM covered (no period = whole day), or session_id for one session
+    attendance_date: { type: Date, sqlType: 'date' },
+    period: { type: String, trim: true, maxlength: 10, enum: ['AM', 'PM'] },
+    note: { type: String, trim: true, maxlength: 255 },
     uploaded_at: { type: Date, required: true },
 });
 

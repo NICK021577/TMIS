@@ -27,7 +27,9 @@ export const rangesOverlap = (a, b) => a.start <= b.end && b.start <= a.end;
 
 /** True when the activity's dates touch the From–To period. An empty From or To leaves that side open. */
 export function activityInRange(activity, from, to) {
-  const { start, end } = parseRange(activity.date);
+  // The server sends start = '' while the dates are still to be set: such an activity is in no chosen period.
+  if (activity.start === '') return !from && !to;
+  const { start, end } = activity.start ? activity : parseRange(activity.date);
   return (!from || end >= from) && (!to || start <= to);
 }
 /** The label of an activity in a list: its title, plus its dates when another activity has the same title. */
