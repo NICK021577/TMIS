@@ -1,7 +1,7 @@
 """
-UniFyle (TMIS) logical data model, schema v3, for MySQL (InnoDB, utf8mb4).
+UniFyle (TMIS) logical data model, schema v4, for PostgreSQL (Supabase).
 
-Regenerates TMIS_Logical_Data_Model_v3.svg / .png in this folder:
+Regenerates TMIS_Logical_Data_Model_v4.svg / .png in this folder:
     python build_data_model.py
 
 Edit the TABLES list below, then re-run. Tables sit on a fixed grid (BANDS),
@@ -15,26 +15,45 @@ import heapq, os, sys, textwrap, html
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# ───────────────────────── groups ─────────────────────────
-GROUPS = {
-    'tenancy':  ('Tenancy & people',     '#475569'),
-    'platform': ('Platform (Super Admin)', '#0e7490'),
-    'planning': ('Planning & lookups',   '#134e4a'),
-    'core':     ('Core activity',        '#15803d'),
-    'delivery': ('Delivery',             '#c2410c'),
-    'finance':  ('Finance & resources',  '#be123c'),
-    'outputs':  ('Outputs & follow-up',  '#7e22ce'),
-    'msg':      ('Messaging',            '#1d4ed8'),
-}
+# ───────────────────────── entity clusters ─────────────────────────
+# letter, title, colour, and the two table columns used on the cluster's A4 figure (build_a4_clusters.py).
+# Every table belongs to exactly one cluster; its header takes the cluster colour.
+CLUSTERS = [
+    ('A', 'Agencies and People', '#475569',
+     [['agency', 'agency_follower', 'user_session'], ['user', 'participant_profile', 'notification']]),
+    ('B', 'Membership, Roles and Menus', '#4338ca',
+     [['agency_membership', 'membership_menu'], ['agency_role', 'role_menu']]),
+    ('C', 'Invitations and Subscriptions', '#6d28d9',
+     [['participant_category', 'invitation', 'invitation_redemption'], ['subscription_plan', 'agency_subscription']]),
+    ('D', 'Platform Administration (Super Admin)', '#0e7490',
+     [['agency_application', 'application_document', 'platform_setting'], ['audit_log', 'platform_default_item']]),
+    ('E', 'Planning and Lookups', '#134e4a',
+     [['activity_type', 'annual_budget', 'calendar_entry', 'budget_category'], ['partner_agency', 'funding_source', 'document_type']]),
+    ('F', 'Activities and Participation', '#15803d',
+     [['activity', 'activity_objective', 'activity_outcome'], ['activity_partner', 'staffing', 'registration']]),
+    ('G', 'Sessions, Attendance and Files', '#c2410c',
+     [['session', 'attendance'], ['material', 'document']]),
+    ('H', 'Feedback', '#a16207',
+     [['feedback_question', 'feedback_answer', 'feedback'], ['session_feedback_summary', 'activity_feedback_summary']]),
+    ('I', 'Budget and Resources', '#be123c',
+     [['budget_item', 'actual_cost'], ['resource']]),
+    ('J', 'Outputs, Reports and Certificates', '#7e22ce',
+     [['activity_report', 'output_submission', 'certificate'], ['activity_report_section', 'reentry_plan', 'certificate_rule']]),
+    ('K', 'Messaging', '#1d4ed8',
+     [['message_group', 'group_member'], ['message']]),
+]
+GROUPS = {letter: (f'{letter} · {title}', colour) for letter, title, colour, _ in CLUSTERS}
 
 # ───────────────────────── schema ─────────────────────────
 # column: "name type flag flag ..."   flags: pk uk n(nullable) fkx(tenant key, no line) fk:<table>
-# MySQL types: uuid -> CHAR(36), bool -> TINYINT(1)
-MYSQL_TYPES = {'uuid': 'char(36)', 'bool': 'tinyint(1)'}
+# The TABLES below use short type names; they are written out as the PostgreSQL types the server creates
+# (ids are auto-increment integers).
+PG_TYPES = {'uuid': 'integer', 'bool': 'boolean', 'int': 'integer', 'datetime': 'timestamptz', 'json': 'jsonb'}
 
 def C(s):
     p = s.split()
-    d = dict(name=p[0], type=MYSQL_TYPES.get(p[1], p[1]), pk=False, uk=False, null=False, fkx=False, fk=None)
+    ty = PG_TYPES.get(p[1], p[1]).replace('decimal(', 'numeric(')
+    d = dict(name=p[0], type=ty, pk=False, uk=False, null=False, fkx=False, fk=None)
     for f in p[2:]:
         if f == 'pk': d['pk'] = True
         elif f == 'uk': d['uk'] = True
@@ -57,9 +76,9 @@ T('agency_application', 'platform', [
     'status varchar(32)', 'reason text n', 'submitted_at datetime', 'reviewed_at datetime n'],
   'status: pending | under_review | needs_info | approved | rejected')
 T('application_document', 'platform', [
-    'id uuid pk', 'application_id uuid fk:agency_application', 'doc_kind varchar(32)',
+    'id uuid pk', 'application_id uuid fk:agency_application', 'doc_kind varchar(32)', 'doc_label varchar(100) n',
     'file_name varchar(255)', 'file_ref varchar(500)', 'size_bytes int'],
-  'doc_kind: auth_letter | moa | valid_id')
+  'doc_kind: auth_letter | entity_proof | valid_id | moa')
 T('audit_log', 'platform', [
     'id uuid pk', 'agency_id uuid fk:agency n', 'action varchar(64)', 'target_type varchar(32)',
     'target_label varchar(255)', 'detail text n', 'created_at datetime', 'created_by uuid fk:user',
@@ -82,14 +101,18 @@ T('agency', 'tenancy', [
     'id uuid pk', 'name varchar(255) uk', 'short_name varchar(32) uk', 'type varchar(32)', 'region varchar(64)',
     'status varchar(20)', 'mission text n', 'vision text n', 'mandate text n', 'values json n',
     'contact_email varchar(255) n', 'logo_url varchar(500) n', 'cover_url varchar(500) n',
-    'brand_color varchar(20)', 'welcomed_at datetime n', 'created_at datetime'],
+    'brand_color varchar(20)', 'description text n', 'brand json n', 'welcomed_at datetime n', 'created_at datetime'],
   'type: government | academic | private | non_profit\nstatus: active | suspended')
 T('user', 'tenancy', [
-    'id uuid pk', 'email varchar(255) uk', 'password_hash varchar(255)', 'first_name varchar(100)',
+    'id uuid pk', 'email varchar(255) uk', 'password varchar(255)', 'first_name varchar(100)',
     'middle_name varchar(100) n', 'last_name varchar(100)', 'contact varchar(100) n',
     'status varchar(20)', 'is_super_admin bool', 'must_reset_password bool',
     'last_sign_in_at datetime n', 'created_at datetime'],
   'status: active | suspended')
+T('user_session', 'tenancy', [
+    'id uuid pk', 'user_id uuid fk:user', 'client varchar(10)', 'refresh_hash varchar(64) n', 'user_agent varchar(255) n',
+    'expires_at datetime', 'last_used_at datetime n', 'revoked_at datetime n', 'created_at datetime'],
+  'one row per sign-in · client: web | mobile\nrevoked_at = signed out · refresh_hash is used by the mobile app only')
 T('participant_profile', 'tenancy', [
     'user_id uuid pk fk:user', 'sex varchar(16) n', 'birth_date date n', 'province varchar(100) n',
     'municipality varchar(100) n', 'avatar_url varchar(500) n',
@@ -112,7 +135,7 @@ T('membership_menu', 'tenancy', [
     'is_enabled bool'],
   'UQ (membership_id, menu_key) · only differences from the role defaults\nis_enabled true = extra menu · false = hidden menu · no row = follow the role')
 T('participant_category', 'tenancy', [
-    'id uuid pk', 'agency_id uuid fkx', 'name varchar(255)'],
+    'id uuid pk', 'agency_id uuid fkx', 'name varchar(255)', 'archived bool'],
   'UQ (agency_id, name)')
 T('invitation', 'tenancy', [
     'id uuid pk', 'agency_id uuid fkx', 'code varchar(64) uk', 'role_id uuid fk:agency_role n',
@@ -158,7 +181,7 @@ T('activity', 'core', [
     'activity_type_id uuid fk:activity_type', 'funding_source_id uuid fk:funding_source n',
     'title varchar(255)', 'venue varchar(255)', 'start_date date', 'end_date date',
     'topic varchar(255) n', 'description text n', 'audience varchar(255) n', 'max_participants int n',
-    'is_public bool', 'status varchar(50)', 'join_code varchar(32) uk'],
+    'is_public bool', 'details json n', 'status varchar(50)', 'join_code varchar(32) uk'],
   'status: draft | upcoming | ongoing | completed | cancelled')
 T('activity_objective', 'core', [
     'id uuid pk', 'agency_id uuid fkx', 'activity_id uuid fk:activity', 'text varchar(500)', 'sort_order int'])
@@ -193,7 +216,7 @@ T('session', 'delivery', [
     'start_time time', 'end_time time', 'room varchar(255) n', 'description text n',
     'qr_token varchar(128) uk', 'short_code varchar(16)', 'opens_at datetime', 'closes_at datetime',
     'feedback_opens_at datetime n'],
-  'UQ (activity_id, session_date, period) · period: AM | PM\nsession_type: session | workshop | practicum | closing')
+  'period: AM | PM · a morning or afternoon can hold several sessions, each with its own venue\nsession_type: session | workshop | practicum | closing')
 T('attendance', 'delivery', [
     'id uuid pk', 'agency_id uuid fkx', 'session_id uuid fk:session', 'user_id uuid fk:user',
     'recorded_by uuid fk:user n', 'client_id varchar(64) uk', 'direction varchar(8)', 'method varchar(30)',
@@ -207,20 +230,22 @@ T('material', 'delivery', [
 T('document', 'delivery', [
     'id uuid pk', 'agency_id uuid fkx', 'activity_id uuid fk:activity', 'session_id uuid fk:session n',
     'doc_type_id uuid fk:document_type', 'uploaded_by uuid fk:user', 'file_name varchar(255)',
-    'file_ref varchar(500)', 'size_bytes int', 'uploaded_at datetime'],
-  'agency-side records (memo, MOA, signed sheets, receipts)')
+    'file_ref varchar(500)', 'size_bytes int', 'attendance_date date n', 'period varchar(10) n',
+    'note varchar(255) n', 'uploaded_at datetime'],
+  'agency-side records (memo, MOA, receipts)\npaper attendance sheet: attendance_date + period (empty = whole day) or session_id')
 T('feedback_question', 'delivery', [
     'id uuid pk', 'agency_id uuid fkx', 'activity_id uuid fk:activity', 'text varchar(500)',
-    'qtype varchar(20)', 'criterion varchar(20) n', 'options json n', 'required bool', 'sort_order int'],
-  'qtype: rating | choice | text\ncriterion: overall | content | speaker | venue | recommend (feeds the summaries)')
+    'form_date date n', 'qtype varchar(20)', 'criterion varchar(20) n', 'options json n', 'required bool',
+    'sort_order int'],
+  'one form per day (form_date), sent after each session of that day\nqtype: rating | stars | emoji | agree | scale10 | thumbs | choice | text\ncriterion: overall | content | speaker | venue | recommend\noptions: the choices, or the quick tags of a thumbs question')
 T('feedback', 'delivery', [
     'id uuid pk', 'agency_id uuid fkx', 'session_id uuid fk:session', 'user_id uuid fk:user',
     'client_id varchar(64) uk', 'rating int', 'comments text n', 'is_anonymous bool', 'submitted_at datetime'],
-  'UQ (session_id, user_id) · one evaluation per session')
+  'UQ (session_id, user_id) · one evaluation per session\nresponses are shown without names')
 T('feedback_answer', 'delivery', [
     'id uuid pk', 'agency_id uuid fkx', 'feedback_id uuid fk:feedback',
-    'question_id uuid fk:feedback_question', 'rating_value int n', 'text_value text n'],
-  'UQ (feedback_id, question_id)')
+    'question_id uuid fk:feedback_question', 'rating_value int n', 'text_value text n', 'tags json n'],
+  'UQ (feedback_id, question_id)\nrating_value: 1-5, 0-10, or 1 / 0 for thumbs up / down\ntext_value: written answer or chosen option · tags: quick tags picked')
 
 # ── Finance & resources ──
 T('budget_item', 'finance', [
@@ -267,7 +292,7 @@ T('session_feedback_summary', 'delivery', [
     'rating_5 int', 'rating_4 int', 'rating_3 int', 'rating_2 int', 'rating_1 int',
     'avg_content decimal(3,2) n', 'avg_speaker decimal(3,2) n', 'avg_venue decimal(3,2) n',
     'recommend_yes int', 'comment_count int', 'refreshed_at datetime'],
-  'one row per session · a cache of feedback + feedback_answer, rebuilt when feedback is submitted\nshown only when response_count >= 5 so no one can be identified')
+  'one row per session · a cache of feedback + feedback_answer, rebuilt when feedback is submitted\nrecommend_yes = answers of 9 or 10 on the 0-10 recommend question\nshown only when response_count >= 5 so no one can be identified')
 T('activity_feedback_summary', 'delivery', [
     'id uuid pk', 'agency_id uuid fkx', 'activity_id uuid fk:activity uk', 'sessions_rated int',
     'eligible_count int', 'response_count int', 'avg_rating decimal(3,2) n', 'recommend_pct decimal(5,2) n',
@@ -305,6 +330,12 @@ for _n in AUDIT_TABLES:
     _t['cols'] = [c for c in _t['cols'] if c['name'] not in ('created_at', 'updated_at', 'created_by', 'updated_by')]
     _t['cols'] += [C(c) for c in AUDIT_COLS]
 
+_member = [n for *_, cols in CLUSTERS for col in cols for n in col]
+assert sorted(_member) == sorted(t['name'] for t in TABLES), set(_member) ^ {t['name'] for t in TABLES}
+for _letter, _title, _colour, _cols in CLUSTERS:
+    for _n in (n for col in _cols for n in col):
+        _by[_n]['group'] = _letter
+
 # ───────────────────────── layout ─────────────────────────
 BANDS = [
     ['agency', None, 'user', 'subscription_plan', 'agency_subscription'],
@@ -317,7 +348,7 @@ BANDS = [
     ['session', 'material', 'document', 'feedback_question', 'budget_item'],
     ['attendance', 'feedback', 'feedback_answer', 'actual_cost', 'reentry_plan'],
     ['output_submission', 'session_feedback_summary', 'activity_feedback_summary', 'activity_report', 'activity_report_section'],
-    ['message_group', 'group_member', 'message', 'partner_agency', None],
+    ['message_group', 'group_member', 'message', 'partner_agency', 'user_session'],
 ]
 
 # line colour per parent table
@@ -333,7 +364,7 @@ PARENT_COLORS = {
 W, ROWH, HDR, FOOT_LH = 272, 16, 24, 11
 G = 8
 COL_GAP, ROW_GAP = 152, 144
-MARGIN_X, TOP = 80, 184
+MARGIN_X, TOP = 80, 208
 BADGE_W = 18
 
 by_name = {t['name']: t for t in TABLES}
@@ -375,7 +406,7 @@ assert not [t['name'] for t in TABLES if 'x' not in t], [t['name'] for t in TABL
 # user_id references are drawn only where the link to the person defines the table;
 # every other user_id / *_by column is badged FKu and its line is omitted (like agency_id)
 DRAW_USER = {('participant_profile', 'user_id'), ('agency_membership', 'user_id'),
-             ('registration', 'user_id'), ('staffing', 'user_id')}
+             ('registration', 'user_id'), ('staffing', 'user_id'), ('user_session', 'user_id')}
 edges = []
 for t in TABLES:
     for i, c in enumerate(t['cols']):
@@ -577,7 +608,7 @@ a(f'<rect width="100%" height="100%" fill="#ffffff"/>')
 # header
 n_edges = len([e for e in edges if 'poly' in e])
 a(f'<text x="40" y="46" font-family="{SANS}" font-size="30" font-weight="700" fill="#111827">TMIS Logical Data Model</text>')
-a(f'<text x="40" y="70" font-family="{SANS}" font-size="14" fill="#4b5563">Training and Extension Management Information System (UniFyle) · schema v3 · MySQL · {len(TABLES)} entities, no merges · {n_edges} relationships drawn</text>')
+a(f'<text x="40" y="70" font-family="{SANS}" font-size="14" fill="#4b5563">Training and Extension Management Information System (UniFyle) · schema v4 · PostgreSQL (Supabase) · {len(TABLES)} entities, no merges · {n_edges} relationships drawn</text>')
 
 def badge(x, y, label, kind):
     if kind == 'pk': fill, stroke, col = '#fde68a', '#fde68a', '#78350f'
@@ -623,6 +654,7 @@ a(f'<text x="1110" y="{ly2}" font-family="{SANS}" font-size="12" fill="#374151">
 
 gx0 = 40; ly3 = 158
 for key, (label, col) in GROUPS.items():
+    if gx0 + 17 + len(label) * 7.2 > CANVAS_W - 40: gx0 = 40; ly3 += 20
     a(f'<rect x="{gx0}" y="{ly3 - 10}" width="11" height="11" rx="2" fill="{col}"/>')
     a(f'<text x="{gx0 + 17}" y="{ly3}" font-family="{SANS}" font-size="12" fill="#374151">{esc(label)}</text>')
     gx0 += 17 + len(label) * 7.2 + 38
@@ -731,7 +763,7 @@ for t in TABLES:
 
 a('</svg>')
 svg = '\n'.join(o)
-svg_path = os.path.join(HERE, 'TMIS_Logical_Data_Model_v3.svg')
+svg_path = os.path.join(HERE, 'TMIS_Logical_Data_Model_v4.svg')
 open(svg_path, 'w', encoding='utf-8').write(svg)
 print('entities', len(TABLES), 'edges drawn', n_edges, 'canvas', CANVAS_W, CANVAS_H)
 
@@ -740,7 +772,7 @@ try:
     doc = pymupdf.open(svg_path)
     page = doc[0]
     pix = page.get_pixmap(matrix=pymupdf.Matrix(1.0, 1.0), alpha=False)
-    pix.save(os.path.join(HERE, 'TMIS_Logical_Data_Model_v3.png'))
+    pix.save(os.path.join(HERE, 'TMIS_Logical_Data_Model_v4.png'))
     print('png written', pix.width, pix.height)
 except Exception as ex:
     print('PNG skipped:', ex)
