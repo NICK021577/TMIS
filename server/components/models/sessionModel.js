@@ -13,6 +13,7 @@ const SessionModel = new Schema({
     start_time: { type: String, sqlType: 'time', required: true },
     end_time: { type: String, sqlType: 'time', required: true },
     room: { type: String, trim: true, maxlength: 255 },
+    speaker: { type: String, trim: true, maxlength: 255 }, // the resource person as typed (they may have no account)
     description: { type: String, trim: true },
     qr_token: { type: String, required: true, unique: true, trim: true, maxlength: 128 },
     short_code: { type: String, required: true, trim: true, maxlength: 16 },

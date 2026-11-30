@@ -5,9 +5,11 @@ import { ActionIcon, Badge, Button, Cell, DataTable, Drawer, Icon, KeyValue, Met
 import { contactName } from '../../../data/platformData';
 import { docSlots } from '../../../lib/verification';
 import { usePlatform } from '../../../hooks/usePlatform';
+import DocumentPreviewModal, { downloadDoc } from '../../modals/DocumentPreviewModal';
 
 function ReviewDrawer({ app, onClose }) {
-  const { decideApplication, openDocument } = usePlatform();
+  const { decideApplication, documentOf, notify } = usePlatform();
+  const [viewing, setViewing] = useState(null);   // document shown in the preview window
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const closed = app.status === 'Approved' || app.status === 'Rejected';
@@ -100,8 +102,8 @@ function ReviewDrawer({ app, onClose }) {
                 </span>
                 {doc && (
                   <>
-                    <ActionIcon icon="eye" label="View document" onClick={() => openDocument(app, doc, true)} />
-                    <ActionIcon icon="download" label="Download" tone="brand" onClick={() => openDocument(app, doc, false)} />
+                    <ActionIcon icon="eye" label="View document" onClick={() => setViewing(documentOf(app, doc, r.short))} />
+                    <ActionIcon icon="download" label="Download" tone="brand" onClick={async () => { if (await downloadDoc(documentOf(app, doc, r.short))) notify?.(`Downloading ${doc.file}`); }} />
                   </>
                 )}
               </li>
@@ -135,6 +137,7 @@ function ReviewDrawer({ app, onClose }) {
           Approving unlocks live trainee enrollment and certificate issuance. The contact person becomes the first Agency Administrator.
         </p>
       )}
+      {viewing && <DocumentPreviewModal doc={viewing} onClose={() => setViewing(null)} notify={notify} details={[['Application', `${app.agency} (${app.acronym})`]]} />}
     </Drawer>
   );
 }

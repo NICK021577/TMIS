@@ -13,6 +13,8 @@ const ReentryPlanModel = new Schema({
     expected_result: { type: String, trim: true },
     support_needed: { type: String, trim: true },
     file_ref: { type: String, trim: true, maxlength: 500 },
+    file_name: { type: String, trim: true, maxlength: 255 },
+    size_bytes: { type: Number, integer: true },
     status: { type: String, required: true, trim: true, maxlength: 20, enum: ['pending', 'submitted'], default: 'pending' },
     submitted_at: { type: Date },
 }, { unique: [['activity_id', 'user_id']] });

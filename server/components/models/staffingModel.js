@@ -9,6 +9,8 @@ const StaffingModel = new Schema({
     role_id: { type: Number, integer: true, required: true, ref: 'agency_role' },
     duty_date: { type: Date, sqlType: 'date' },
     duty: { type: String, trim: true, maxlength: 255 },
+    // role in THIS activity (decides what they can edit in it); role_id is their role in the agency
+    activity_role: { type: String, trim: true, maxlength: 30, enum: ['Committee', 'Facilitator', 'Resource person', 'Support staff'] },
     status: { type: String, required: true, trim: true, maxlength: 50 },
     created_at: { type: Date, required: true, default: Date.now },
     created_by: { type: Number, integer: true, required: true, ref: 'user' },

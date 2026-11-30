@@ -6,7 +6,7 @@ const ResourceModel = new Schema({
     agency_id: { type: Number, integer: true, required: true, ref: 'agency' },
     activity_id: { type: Number, integer: true, required: true, ref: 'activity' },
     budget_item_id: { type: Number, integer: true, ref: 'budget_item' },
-    resource_type: { type: String, required: true, trim: true, maxlength: 50, enum: ['people', 'venue', 'tools', 'inputs'] },
+    resource_type: { type: String, required: true, trim: true, maxlength: 50, enum: ['people', 'venue', 'tools', 'inputs', 'other'] },
     name: { type: String, required: true, trim: true, maxlength: 255 },
     unit: { type: String, required: true, trim: true, maxlength: 50 },
     qty_needed: { type: Number, sqlType: 'numeric(12,2)', required: true },

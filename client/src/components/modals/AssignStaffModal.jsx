@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { Button, Field, Modal, inputCls } from '../ui';
-import { STAFF, STAFF_ROLES } from '../../data/workspaceData';
-import { ACTIVITY_ROLE_HELP } from '../../lib/activityAccess';
+import { ACTIVITY_ROLE_HELP, STAFF_ROLES } from '../../lib/activityAccess';
 
-const PEOPLE = [...new Set(STAFF.map((s) => s.name))];
-
-/** AssignStaffModal — assign one person to a specific day of the activity. */
-export default function AssignStaffModal({ day, onAssign, onClose }) {
-  const [f, setF] = useState({ name: PEOPLE[0], role: STAFF_ROLES[0], duty: '' });
-  const ok = f.name && f.duty.trim();
-
+/**
+ * AssignStaffModal — assign one person to a specific day of the activity.
+ * `people` are the agency's console users not yet on this day: [{ userId, name, email, role }].
+ */
+export default function AssignStaffModal({ day, people, onAssign, onClose }) {
+  const [f, setF] = useState({ userId: people[0]?.userId ?? '', role: STAFF_ROLES[0], duty: '' });
+  const person = people.find((p) => p.userId === Number(f.userId));
+  const ok = person && f.duty.trim();
   return (
     <Modal
       title="Assign staff"
@@ -21,15 +21,15 @@ export default function AssignStaffModal({ day, onAssign, onClose }) {
           <span />
           <div className="flex gap-2">
             <Button variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button disabled={!ok} onClick={() => { onAssign(day.n, { name: f.name, email: STAFF.find((x) => x.name === f.name)?.email, role: f.role, duty: f.duty.trim(), status: 'Pending' }); onClose(); }}>Assign</Button>
+            <Button disabled={!ok} onClick={() => { onAssign(day.n, { userId: person.userId, name: person.name, role: f.role, duty: f.duty.trim() }); onClose(); }}>Assign</Button>
           </div>
         </>
       }
     >
       <div className="space-y-4 pb-2">
-        <Field label="Staff member">
-          <select className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })}>
-            {PEOPLE.map((p) => <option key={p}>{p}</option>)}
+        <Field label="Staff member" hint={people.length ? 'People who use the web console of your agency. They get a notification and can accept or decline.' : 'Everyone in your agency is already assigned to this day. Add people in Agency settings → Users.'}>
+          <select className={inputCls} value={f.userId} onChange={(e) => setF({ ...f, userId: e.target.value })} disabled={!people.length}>
+            {people.map((p) => <option key={p.userId} value={p.userId}>{p.name} · {p.role}</option>)}
           </select>
         </Field>
         <Field label="Role in this activity" hint={ACTIVITY_ROLE_HELP.find(([r]) => r === f.role)?.[1]}>

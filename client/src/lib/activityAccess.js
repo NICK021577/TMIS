@@ -14,6 +14,10 @@
  * Levels per module: 'edit' (full), 'materials' (sessions tab, materials only), 'view' (read-only).
  */
 
+/** Roles a staff member can hold in one activity, and the roles a partner agency can hold in it. */
+export const STAFF_ROLES = ['Facilitator', 'Committee', 'Resource person', 'Support staff'];
+export const PARTNER_ROLES = ['Implementing', 'Funding', 'Collaborating', 'Participating'];
+
 export const TAB_IDS = ['overview', 'plan', 'sessions', 'staffing', 'participants', 'attendance', 'resources', 'budget', 'documents', 'outputs', 'feedback', 'reentry', 'certificates', 'report'];
 
 const RANK = { Committee: 4, Facilitator: 3, 'Resource person': 2, 'Support staff': 1 };

@@ -46,3 +46,24 @@ export function npsOf(values) {
   const det = values.filter((v) => v <= 6).length;
   return Math.round(((pro - det) / values.length) * 100);
 }
+
+/**
+ * The standard questions a new feedback form can start from. `criterion` tells the Summary what a question measures
+ * (overall rating, relevance of content, the resource person, venue and logistics, would recommend).
+ */
+export const STANDARD_QUESTIONS = [
+  { text: 'Overall, how would you rate this session?', type: 'Stars', required: true, criterion: 'overall' },
+  { text: 'The content was relevant to my work.', type: 'Agree scale', required: true, criterion: 'content' },
+  { text: 'The resource persons explained clearly and answered questions.', type: 'Agree scale', required: true, criterion: 'speaker' },
+  { text: 'The venue, meals and logistics were well organized.', type: 'Rating', required: true, criterion: 'venue' },
+  { text: 'How do you feel after this session?', type: 'Emoji', required: false },
+  { text: 'How was the pace and delivery?', type: 'Thumbs', required: false, options: [...DEFAULT_TAGS] },
+  { text: 'How likely are you to recommend this activity to others?', type: '0–10 scale', required: true, criterion: 'recommend' },
+  { text: 'What was the most useful part?', type: 'Open text', required: false },
+  { text: 'What should we improve next time?', type: 'Open text', required: false },
+];
+
+/** Copies of questions with fresh temporary ids (the server gives them real ids when the form is saved). */
+let tempId = 0;
+export const newQuestionId = () => `new-${Date.now()}-${(tempId += 1)}`;
+export const copyQuestions = (list) => list.map((q) => ({ ...q, options: q.options ? [...q.options] : undefined, id: newQuestionId(), key: undefined }));

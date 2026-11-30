@@ -3,7 +3,8 @@ import { useRef, useState } from 'react';
 import { ActionIcon, Avatar, Badge, Button, Cell, DataTable, Icon, Panel, PanelTitle, ProgressBar, Select } from '../ui';
 import { useStore } from '../../hooks/useStore';
 import { useAccess, useEditing } from './editContext';
-import { ACTIVITY_ROLE_HELP, roleTone } from '../../lib/activityAccess';
+import { ACTIVITY_ROLE_HELP, PARTNER_ROLES, STAFF_ROLES, roleTone } from '../../lib/activityAccess';
+import { useAuth } from '../../context/AuthContext';
 import AddDayModal from '../modals/AddDayModal';
 import DocumentPreviewModal, { downloadDoc } from '../modals/DocumentPreviewModal';
 import ResourceModal from '../modals/ResourceModal';
@@ -16,9 +17,6 @@ import { computeReadiness } from '../../lib/readiness';
 import AddParticipantModal from '../modals/AddParticipantModal';
 import AssignStaffModal from '../modals/AssignStaffModal';
 import PartnerSelect from '../shared/PartnerSelect';
-import {
-  OBJECTIVES, OUTCOMES, ROLE_OPTIONS, STAFF_ROLES, WS,
-} from '../../data/workspaceData';
 
 const Detail = ({ label, value }) => (
   <div>
@@ -47,11 +45,11 @@ function BulletList({ title, items }) {
 
 export function OverviewTab({ activity, goTab, notify }) {
   const editing = useEditing();
-  const { sessions, items, profile, staffDays, resources, documents, feedbackForms, getDetails, setDetails, updateActivity, fundingNames, partnersOf } = useStore();
+  const { sessions, items, profile, staffDays, resources, documents, feedbackForms, getDetails, setDetails, updateActivity, fundingNames, partnersOf, ws } = useStore();
   const d = getDetails(activity);
   const partnerCount = partnersOf(activity.id).length;
   const partnerText = partnerCount ? `${partnerCount} partner organization${partnerCount === 1 ? '' : 's'}` : '';
-  const { checks, percent } = computeReadiness({ activity, details: d, sessions, staffDays, resources, documents, items, feedbackForms });
+  const { checks, percent } = computeReadiness({ activity, details: d, sessions, staffDays, resources, documents, items, feedbackForms, partnerRoles: partnersOf(activity.id) });
   const upNext = sessions.find((s) => s.status === 'Ongoing') ?? sessions.find((s) => s.status === 'Upcoming');
   const ordered = [...sessions].sort(sessionOrder);
   const set = (patch) => setDetails(activity.id, patch);
@@ -70,7 +68,7 @@ export function OverviewTab({ activity, goTab, notify }) {
   };
   const actions = [
     { icon: 'scan', label: 'Open attendance', run: () => goTab('attendance') },
-    { icon: 'link', label: 'Invite participants', run: async () => notify?.((await copyText(`https://unifyle.app/join/${profile.shortName}-${activity.id}`)) ? 'Invitation link copied' : 'Could not copy the link') },
+    { icon: 'link', label: 'Invite participants', run: async () => notify?.((await copyText(`https://unifyle.app/join/${ws.joinCode}`)) ? `Invitation link copied. Join code: ${ws.joinCode}` : 'Could not copy the link') },
     { icon: 'file', label: 'Generate report', run: report },
   ];
 
@@ -228,10 +226,12 @@ function EditableList({ title, subtitle, items, onChange, placeholder }) {
 export function PlanTab({ activity, notify }) {
   const editing = useEditing();
   const confirm = useConfirm();
-  const { getDetails, setDetails, partners, partnersOf, setPartnersOf } = useStore();
+  const { getDetails, setDetails, partners, partnersOf, setPartnersOf, uploadDocument, deleteDocument, documents } = useStore();
   const d = getDetails(activity);
   const set = (patch) => setDetails(activity.id, patch);
   const [flow, setFlow] = useState(false);
+  // The program flow file is kept with the activity's documents; details.programFlow points to it
+  const flowDoc = d.programFlow ? { ...d.programFlow, ...(documents.find((x) => x.id === d.programFlow.docId) ?? {}) } : null;
   const roles = partnersOf(activity.id);
   const partner = (id) => partners.find((p) => p.id === id);
   const removePartner = async (r) => {
@@ -239,14 +239,20 @@ export function PlanTab({ activity, notify }) {
   };
   const fileRef = useRef(null);
 
-  const size = (b) => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
-  const attach = (f) => {
+  const attach = async (f) => {
     if (!f) return;
-    set({ programFlow: { file: f.name, type: 'Program flow', size: size(f.size), uploaded: 'Jun 18, 2025', mime: f.type, url: URL.createObjectURL(f) } });
+    const res = await uploadDocument('Program flow', f);
+    const doc = res?.documents.find((x) => x.type === 'Program flow' && x.file === f.name);
+    if (!doc) return;
+    if (d.programFlow?.docId) await deleteDocument(d.programFlow.docId);
+    set({ programFlow: { file: doc.file, type: 'Program flow', size: doc.size, uploaded: doc.uploaded, docId: doc.id } });
     notify?.(`${f.name} attached as the program flow`);
   };
   const detach = async () => {
-    if (await confirm({ tone: 'danger', title: 'Remove the program flow?', message: `“${d.programFlow.file}” will no longer be attached to this activity.`, confirmLabel: 'Remove file' })) set({ programFlow: null });
+    if (await confirm({ tone: 'danger', title: 'Remove the program flow?', message: `“${d.programFlow.file}” will no longer be attached to this activity.`, confirmLabel: 'Remove file' })) {
+      if (d.programFlow.docId) await deleteDocument(d.programFlow.docId);
+      set({ programFlow: null });
+    }
   };
 
   const columns = [
@@ -256,7 +262,7 @@ export function PlanTab({ activity, notify }) {
       render: (r) => (
         <Select value={r.role} aria-label={`Role of ${partner(r.partnerId)?.name}`} disabled={!editing} className="disabled:cursor-not-allowed disabled:opacity-60"
           onChange={(e) => { setPartnersOf(activity.id, (l) => l.map((x) => (x.id === r.id ? { ...x, role: e.target.value } : x))); notify?.(`${partner(r.partnerId)?.name} is now ${e.target.value}`); }}>
-          {ROLE_OPTIONS.map((o) => <option key={o}>{o}</option>)}
+          {PARTNER_ROLES.map((o) => <option key={o}>{o}</option>)}
         </Select>
       ),
     },
@@ -267,7 +273,7 @@ export function PlanTab({ activity, notify }) {
 
   return (
     <div className="space-y-4">
-      {flow && d.programFlow && <DocumentPreviewModal doc={d.programFlow} onClose={() => setFlow(false)} notify={notify} />}
+      {flow && flowDoc && <DocumentPreviewModal doc={flowDoc} onClose={() => setFlow(false)} notify={notify} />}
       <Panel>
         <PanelTitle title="Training plan" subtitle="Prepared before the activity" />
         <div className="grid gap-5 lg:grid-cols-2">
@@ -286,7 +292,7 @@ export function PlanTab({ activity, notify }) {
                 <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-lg bg-white text-brand-600"><Icon name="file" size={17} /></span>
                 <span className="min-w-0 flex-1"><strong className="block truncate text-[13px] font-medium text-ink-950">{d.programFlow.file}</strong><small className="text-xs text-ink-500">{d.programFlow.size}</small></span>
                 <ActionIcon icon="eye" label="View program flow" onClick={() => setFlow(true)} />
-                <ActionIcon icon="download" label="Download" tone="brand" onClick={() => { downloadDoc(d.programFlow); notify?.(`Downloading ${d.programFlow.file}`); }} />
+                <ActionIcon icon="download" label="Download" tone="brand" onClick={() => { downloadDoc(flowDoc); notify?.(`Downloading ${d.programFlow.file}`); }} />
                 <ActionIcon icon="upload" label="Replace file" disabled={!editing} onClick={() => fileRef.current?.click()} />
                 <ActionIcon icon="trash" tone="danger" label="Remove file" disabled={!editing} onClick={detach} />
               </div>
@@ -325,20 +331,16 @@ export function SessionsTab({ notify }) {
   const access = useAccess();
   const canMaterials = access.editing && access.level !== 'view';   // materials stay editable for roles that may only upload them
   const confirm = useConfirm();
-  const { sessions, setSessions, staffDays } = useStore();
+  const { sessions, staffDays, saveSession, deleteSession, addMaterial, removeMaterial } = useStore();
   const [form, setForm] = useState(null);         // { preset } to add, { initial } to edit
   const [managing, setManaging] = useState(null);
 
-  const update = (next) => setSessions((l) => l.map((x) => (x.id === next.id ? next : x)));
-  const save = (next) => {
-    const isNew = !sessions.some((x) => x.id === next.id);
-    setSessions((l) => (isNew ? [...l, next] : l.map((x) => (x.id === next.id ? next : x))));
-    notify?.(isNew ? 'Session added' : 'Session updated');
+  const save = async (next) => {
+    if (await saveSession(next)) notify?.(next.id ? 'Session updated' : 'Session added');
   };
   const remove = async (s) => {
     if (await confirm({ tone: 'danger', title: 'Delete this session?', message: `“${s.title}” and its materials will be removed from the program.`, confirmLabel: 'Delete session' })) {
-      setSessions((l) => l.filter((x) => x.id !== s.id));
-      notify?.('Session deleted');
+      if (await deleteSession(s.id)) notify?.('Session deleted');
     }
   };
 
@@ -372,8 +374,9 @@ export function SessionsTab({ notify }) {
           <h2 className="text-sm font-medium text-ink-950">Sessions</h2>
           <p className="text-xs text-ink-500">A morning or afternoon can have several sessions, each with its own venue, QR attendance, materials and feedback.</p>
         </div>
-        <Button size="sm" icon="plus" disabled={!editing} onClick={() => setForm({ preset: {} })}>Add session</Button>
+        <Button size="sm" icon="plus" disabled={!editing || !staffDays.length} onClick={() => setForm({ preset: {} })}>Add session</Button>
       </div>
+      {!staffDays.length && <Panel className="text-center text-[13px] text-ink-500">This activity has no dates yet. Set its start and end dates to plan sessions.</Panel>}
 
       {dayNumbers.map((n) => {
         const mine = ordered.filter((x) => x.day === n);
@@ -411,7 +414,10 @@ export function SessionsTab({ notify }) {
       {form && (
         <SessionModal days={staffDays} sessions={sessions} initial={form.initial} preset={form.preset} onSave={save} onClose={() => setForm(null)} />
       )}
-      {managing && <SessionMaterialsModal session={sessions.find((x) => x.id === managing.id) ?? managing} editing={canMaterials} onChange={update} onClose={() => setManaging(null)} notify={notify} />}
+      {managing && (
+        <SessionMaterialsModal session={sessions.find((x) => x.id === managing.id) ?? managing} editing={canMaterials} onClose={() => setManaging(null)} notify={notify}
+          onAdd={(file) => addMaterial(managing.id, file)} onRemove={(m) => removeMaterial(m.id)} />
+      )}
     </div>
   );
 }
@@ -420,23 +426,21 @@ export function SessionsTab({ notify }) {
 export function StaffingTab({ notify }) {
   const editing = useEditing();
   const confirm = useConfirm();
-  const { staffDays: days, setStaffDays: setDays, setFeedbackForms } = useStore();
+  const { user } = useAuth();
+  const { staffDays: days, staffOptions, assignStaff, updateStaff, removeStaff, addDay: addActivityDay, removeDay: removeActivityDay, ws } = useStore();
   const [assigning, setAssigning] = useState(null);
   const [addingDay, setAddingDay] = useState(false);
 
-  const assign = (n, person) => {
-    setDays((l) => l.map((d) => (d.n === n ? { ...d, staff: [...d.staff, { ...person, id: Date.now() }] } : d)));
-    notify?.(`${person.name} assigned to Day ${n}`);
+  const assign = async (n, person) => {
+    if (await assignStaff(n, { userId: person.userId, role: person.role, duty: person.duty })) notify?.(`${person.name} assigned to Day ${n}`);
   };
-  const setRole = (n, id, role) => setDays((l) => l.map((d) => (d.n === n ? { ...d, staff: d.staff.map((x) => (x.id === id ? { ...x, role } : x)) } : d)));
-  const unassign = (n, id) => setDays((l) => l.map((d) => (d.n === n ? { ...d, staff: d.staff.filter((s) => s.id !== id) } : d)));
-  const removeDay = (n) => {
-    setDays((l) => l.filter((d) => d.n !== n).map((d, i) => ({ ...d, n: i + 1 })));
-    // a removed day takes its feedback form with it, and later days keep their forms
-    setFeedbackForms((l) => l.filter((f) => f.day !== n).map((f) => (f.day > n ? { ...f, day: f.day - 1 } : f)));
-    notify?.(`Day ${n} removed`);
-  };
-  const addDay = (label) => setDays((l) => [...l, { n: l.length + 1, label, staff: [] }]);
+  const setRole = (id, role) => updateStaff(id, { role });
+  const setStatus = async (s, status) => { if (await updateStaff(s.id, { status })) notify?.(`${s.name}: ${status}`); };
+  const unassign = (id) => removeStaff(id);
+  // A removed day takes its staff assignments and feedback form with it; later days are renumbered
+  const removeDay = async (d) => { if (await removeActivityDay(d.date)) notify?.(`Day ${d.n} removed`); };
+  const addDay = async (date) => { if (await addActivityDay(date)) notify?.('Day added'); };
+  const lastDay = ws.days[ws.days.length - 1]?.date;
 
   const columns = (n) => [
     {
@@ -454,12 +458,31 @@ export function StaffingTab({ notify }) {
     {
       key: 'role', label: 'Role in this activity',
       render: (s) => (editing
-        ? <select value={s.role} onChange={(e) => setRole(n, s.id, e.target.value)} aria-label={`Role of ${s.name}`} className={`h-8 cursor-pointer rounded-full border-0 px-3 text-xs font-medium ring-1 focus:outline-none focus-visible:ring-2 ${roleTone(s.role).pill}`}>{STAFF_ROLES.map((r) => <option key={r}>{r}</option>)}</select>
+        ? <select value={s.role} onChange={(e) => setRole(s.id, e.target.value)} aria-label={`Role of ${s.name}`} className={`h-8 cursor-pointer rounded-full border-0 px-3 text-xs font-medium ring-1 focus:outline-none focus-visible:ring-2 ${roleTone(s.role).pill}`}>{STAFF_ROLES.map((r) => <option key={r}>{r}</option>)}</select>
         : <span className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium ring-1 ${roleTone(s.role).pill}`}><i className={`h-1.5 w-1.5 rounded-full ${roleTone(s.role).dot}`} />{s.role}</span>),
     },
     { key: 'duty', label: 'Responsibility', render: (s) => <span className="text-ink-600">{s.duty}</span> },
-    { key: 'status', label: 'Status', render: (s) => <Badge value={s.status} /> },
-    { key: 'a', label: 'Actions', className: 'text-right', render: (s) => <div className="flex justify-start"><ActionIcon icon="trash" tone="danger" label="Remove from this day" disabled={!editing} onClick={async () => { if (await confirm({ tone: 'danger', title: `Remove ${s.name} from Day ${n}?`, message: 'They will no longer be assigned to this day.', confirmLabel: 'Remove' })) unassign(n, s.id); }} /></div> },
+    {
+      key: 'status', label: 'Status',
+      render: (s) => (editing
+        ? <select value={s.status} onChange={(e) => setStatus(s, e.target.value)} aria-label={`Status of ${s.name}`} className="glass-input h-8 rounded-full px-3 text-xs text-ink-800">{['Assigned', 'Pending', 'Declined'].map((x) => <option key={x}>{x}</option>)}</select>
+        : <Badge value={s.status} />),
+    },
+    {
+      key: 'a', label: 'Actions', className: 'text-right',
+      render: (s) => (
+        <div className="flex justify-start gap-0.5">
+          {/* the person assigned answers their own assignment */}
+          {s.email === user?.email && s.status === 'Pending' && !editing && (
+            <>
+              <ActionIcon icon="check" tone="ok" label="Accept this assignment" onClick={() => setStatus(s, 'Assigned')} />
+              <ActionIcon icon="close" tone="danger" label="Decline this assignment" onClick={() => setStatus(s, 'Declined')} />
+            </>
+          )}
+          <ActionIcon icon="trash" tone="danger" label="Remove from this day" disabled={!editing} onClick={async () => { if (await confirm({ tone: 'danger', title: `Remove ${s.name} from Day ${n}?`, message: 'They will no longer be assigned to this day.', confirmLabel: 'Remove' })) unassign(s.id); }} />
+        </div>
+      ),
+    },
   ];
 
   return (
@@ -486,7 +509,7 @@ export function StaffingTab({ notify }) {
             </div>
             <div className="flex items-center gap-1.5">
               <Button size="sm" icon="plus" disabled={!editing} onClick={() => setAssigning(d)}>Assign staff</Button>
-              {days.length > 1 && <ActionIcon icon="trash" tone="danger" label="Remove this day" disabled={!editing} onClick={async () => { if (await confirm({ tone: 'danger', title: `Remove Day ${d.n}?`, message: `${d.staff.length ? `All ${d.staff.length} staff assignments on this day` : 'This day'} will be removed, and later days are renumbered.`, confirmLabel: 'Remove day' })) removeDay(d.n); }} />}
+              {days.length > 1 && <ActionIcon icon="trash" tone="danger" label="Remove this day" disabled={!editing} onClick={async () => { if (await confirm({ tone: 'danger', title: `Remove Day ${d.n}?`, message: `${d.staff.length ? `All ${d.staff.length} staff assignments on this day` : 'This day'} will be removed, and later days are renumbered.`, confirmLabel: 'Remove day' })) removeDay(d); }} />}
             </div>
           </div>
           {d.staff.length
@@ -505,8 +528,8 @@ export function StaffingTab({ notify }) {
         Add another day
       </button>
 
-      {assigning && <AssignStaffModal day={assigning} onAssign={assign} onClose={() => setAssigning(null)} />}
-      {addingDay && <AddDayModal nextNumber={days.length + 1} onAdd={addDay} onClose={() => setAddingDay(false)} />}
+      {assigning && <AssignStaffModal day={assigning} people={staffOptions.filter((o) => !assigning.staff.some((s) => s.userId === o.userId))} onAssign={assign} onClose={() => setAssigning(null)} />}
+      {addingDay && <AddDayModal nextNumber={days.length + 1} after={lastDay} taken={ws.days.map((d) => d.date)} onAdd={addDay} onClose={() => setAddingDay(false)} />}
     </div>
   );
 }
@@ -550,13 +573,12 @@ export function ParticipantsTab({ activity }) {
 export function ResourcesTab({ notify }) {
   const editing = useEditing();
   const confirm = useConfirm();
-  const { resources, setResources } = useStore();
+  const { resources, addResource, removeResource } = useStore();
   const [adding, setAdding] = useState(false);
 
   const remove = async (r) => {
     if (await confirm({ tone: 'danger', title: 'Remove this resource?', message: `“${r.resource}” will no longer be listed for this activity.`, confirmLabel: 'Remove resource' })) {
-      setResources((l) => l.filter((x) => x.id !== r.id));
-      notify?.('Resource removed');
+      if (await removeResource(r.id)) notify?.('Resource removed');
     }
   };
 
@@ -576,7 +598,7 @@ export function ResourcesTab({ notify }) {
       </div>
       <DataTable columns={columns} rows={resources} empty="No resources yet." />
       <p className="border-t border-[var(--glass-divider)] px-5 py-3 text-xs text-ink-500">Resources can be linked to budget items from the Budget tab. TMIS does not manage inventory.</p>
-      {adding && <ResourceModal onSave={(r) => { setResources((l) => [...l, r]); notify?.('Resource added'); }} onClose={() => setAdding(false)} />}
+      {adding && <ResourceModal onSave={async (r) => { if (await addResource(r)) notify?.('Resource added'); }} onClose={() => setAdding(false)} />}
     </Panel>
   );
 }

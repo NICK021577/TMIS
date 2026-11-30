@@ -51,7 +51,7 @@ function Registry({ notify }) {
       (cat === 'All' || p.category === cat),
   );
 
-  const message = (p) => navigate('/messaging', { state: { to: p.name } });
+  const message = (p) => navigate('/messaging', { state: { userId: p.userId } });
 
   const columns = [
     {

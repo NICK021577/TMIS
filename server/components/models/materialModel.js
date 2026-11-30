@@ -10,6 +10,7 @@ const MaterialModel = new Schema({
     title: { type: String, required: true, trim: true, maxlength: 255 },
     kind: { type: String, required: true, trim: true, maxlength: 20, enum: ['ppt', 'pdf', 'word', 'image', 'handout', 'link'] },
     file_ref: { type: String, trim: true, maxlength: 500 },
+    file_name: { type: String, trim: true, maxlength: 255 },
     url: { type: String, trim: true, maxlength: 500 },
     size_bytes: { type: Number, integer: true },
     uploaded_at: { type: Date, required: true },

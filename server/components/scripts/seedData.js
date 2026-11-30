@@ -162,7 +162,115 @@ const AUDIT = [
     { action: 'Approved application', target_type: 'agency_application', target_label: 'Cotabato Agri-Training Center', at: '2025-05-23T09:14:00+08:00', agency: 'CATC' },
 ];
 
+/**
+ * Inside activity 1 (Rubber Production and Tapping Technology, June 17–19, 2025): the former demo content of the
+ * activity workspace. Files of documents, outputs and plans are not on disk (they answer "sample data" when opened).
+ */
+const WORKSPACE = {
+    activity: 1,
+    // [day, period, start, end, title, resource person, venue]
+    sessions: [
+        [1, 'AM', '08:30', '10:30', 'Introduction to Rubber Production', 'Dr. Leonilo B. Castor', 'Training Hall A'],
+        [1, 'PM', '13:00', '16:00', 'Latex Handling and Quality Control', 'Ms. Joy Fabian', 'Training Hall A'],
+        [2, 'AM', '08:30', '10:00', 'Rubber Tapping Techniques', 'Engr. Ana Lucero', 'Training Hall B'],
+        [2, 'AM', '10:15', '11:30', 'Rubber Tapping Techniques: Hands-on', 'Mr. Ramil Ocampo', 'Nursery Area'],
+        [2, 'PM', '13:00', '16:30', 'Demo Farm: Tapping Practicum', 'Engr. Ana Lucero', 'Demo Farm Block C'],
+        [3, 'AM', '08:30', '11:30', 'Plantation Management', 'Mr. Dennis Ramos', 'Training Hall B'],
+        [3, 'PM', '13:00', '15:30', 'Reentry Planning and Closing', 'Ms. Joy Fabian', 'Training Hall A'],
+    ],
+    // [day, staff email, role in the activity, responsibility, status]
+    staffing: [
+        [1, 'm.flores@prri.gov.ph', 'Committee', 'Chair, overall organizing', 'Assigned'],
+        [1, 'l.castor@prri.gov.ph', 'Resource person', 'Rubber production session', 'Assigned'],
+        [2, 'm.flores@prri.gov.ph', 'Committee', 'Chair, overall organizing', 'Assigned'],
+        [2, 'a.lucero@prri.gov.ph', 'Facilitator', 'Demo farm sessions', 'Assigned'],
+        [3, 'm.flores@prri.gov.ph', 'Committee', 'Chair, closing program', 'Assigned'],
+        [3, 'a.lucero@prri.gov.ph', 'Facilitator', 'Day-to-day facilitation, closing', 'Pending'],
+    ],
+    // [type, name, unit, needed, allocated, status]
+    resources: [
+        ['people', 'Resource persons', 'persons', 4, 4, 'Confirmed'],
+        ['venue', 'PRRI Training Hall A and B', 'halls', 2, 2, 'Confirmed'],
+        ['tools', 'Tapping knives, cups, gutters', 'sets', 50, 50, 'Confirmed'],
+        ['inputs', 'Rubber seedlings (demo)', 'seedlings', 200, 120, 'Partial'],
+        ['inputs', 'Fertilizer (14-14-14)', 'bags', 10, 10, 'Confirmed'],
+    ],
+    // [file, type, uploaded, size in KB]
+    documents: [
+        ['Training_Memo_2025-031.pdf', 'Memo', '2025-06-10', 410],
+        ['Venue_MOA_LGU.pdf', 'Agreement', '2025-06-05', 920],
+        ['Certificate_Template.pdf', 'Certificate', '2025-06-12', 615],
+    ],
+    // The standard feedback form, sent on days 1 and 2. criterion feeds the summary (content, speaker, venue, recommend).
+    feedbackDays: [1, 2],
+    questions: [
+        { text: 'Overall, how would you rate this session?', qtype: 'stars', criterion: 'overall', required: true },
+        { text: 'The content was relevant to my work.', qtype: 'agree', criterion: 'content', required: true },
+        { text: 'The resource persons explained clearly and answered questions.', qtype: 'agree', criterion: 'speaker', required: true },
+        { text: 'The venue, meals and logistics were well organized.', qtype: 'rating', criterion: 'venue', required: true },
+        { text: 'How do you feel after this session?', qtype: 'emoji', required: false },
+        { text: 'How was the pace and delivery?', qtype: 'thumbs', required: false, options: ['Clear', 'Engaging', 'Practical', 'Too fast', 'Too long'] },
+        { text: 'How likely are you to recommend this activity to others?', qtype: 'scale10', criterion: 'recommend', required: true },
+        { text: 'What was the most useful part?', qtype: 'text', required: false },
+        { text: 'What should we improve next time?', qtype: 'text', required: false },
+    ],
+    // Who checked in. Elena's account is suspended, so she has no records; Juan missed day 3.
+    absent: { 'elena.garcia@email.com': [1, 2, 3], 'juan.delacruz@email.com': [3] },
+    // feedback was given for the first three sessions by these people: [email, session index, overall stars, comment]
+    feedback: [
+        ['juan.delacruz@email.com', 0, 5, 'Dr. Castor explained the clone choices in a way that was easy to follow.'],
+        ['maria.santos@ipil.gov.ph', 0, 5, null], ['rogelio.m@email.com', 0, 4, null], ['areyes@rtlim.gov.ph', 0, 5, null],
+        ['mario.dc@email.com', 0, 5, null], ['liza.ramos@email.com', 0, 4, null], ['alex.v@email.com', 0, 5, null],
+        ['juan.delacruz@email.com', 1, 4, null], ['maria.santos@ipil.gov.ph', 1, 4, 'Very clear explanation of latex grading. It would help to have printed handouts we can take home.'],
+        ['rogelio.m@email.com', 1, 5, null], ['areyes@rtlim.gov.ph', 1, 4, null], ['mario.dc@email.com', 1, 5, null],
+        ['liza.ramos@email.com', 1, 4, 'Good activity. Please add a session on pricing and where to sell.'], ['alex.v@email.com', 1, 3, null],
+        ['maria.santos@ipil.gov.ph', 2, 5, 'The demo on tapping depth was the most useful part. I can use it right away with the farmers I supervise.'],
+        ['juan.delacruz@email.com', 2, 5, null], ['rogelio.m@email.com', 2, 3, 'The hall got warm in the afternoon and the sound was hard to hear from the back.'],
+        ['mario.dc@email.com', 2, 5, null], ['alex.v@email.com', 2, 4, null], ['areyes@rtlim.gov.ph', 2, 5, null],
+    ],
+    reentry: [
+        {
+            email: 'mario.dc@email.com', summary: 'Apply S/2 d3 tapping on 2 ha', timeline: 'By Aug 15, 2025',
+            details: 'I will convert two hectares of mature RRIM 600 trees from the old S/2 d2 tapping system to S/2 d3 after the 3-day training. I will first mark new tapping panels, retrain my two hired tappers using the demonstration I practiced on Day 2, and keep a weekly yield record in a notebook to compare against last year.',
+            result: 'Lower bark consumption and steadier latex yield across the dry season.', support: 'Tapping knives for two tappers and a copy of the tapping guide.',
+            file: ['Mario_DelaCruz_ReentryPlan.pdf', 310],
+        },
+        {
+            email: 'maria.santos@ipil.gov.ph', summary: 'Cascade training for 15 neighbors', timeline: 'By Sep 01, 2025',
+            details: 'As an LGU agriculture technician I will hold two half-day sessions at the Ipil barangay hall for 15 neighboring rubber farmers. The sessions repeat the latex quality control and tapping basics from this training, using the handouts and the demo-farm photos.',
+            result: '15 farmers trained, with an attendance sheet and photos submitted to PRRI.', support: 'Printed training handouts (15 copies) and one demonstration kit.',
+            file: ['Cascade_Training_Schedule.docx', 205],
+        },
+        {
+            email: 'liza.ramos@email.com', summary: 'Improve latex handling in my plantation', timeline: '',
+            details: 'My plantation is small and the next tapping cycle only starts after the rainy season, so I cannot apply this right away. I plan to adopt the cup-lump handling and quality control steps once tapping resumes, and will share what I learn with my planters group.',
+            result: 'Cleaner latex and fewer rejected lots at the buying station.', support: 'None needed for now.',
+        },
+    ],
+    // [email, title, kind, file, size in KB, session index]
+    outputs: [
+        ['juan.delacruz@email.com', 'Tapping panel after practicum', 'photo', 'tapping_panel.jpg', 2458, 2],
+        ['maria.santos@ipil.gov.ph', 'Demo farm layout', 'photo', 'demo_farm.jpg', 3174, 4],
+        ['mario.dc@email.com', 'Group output, tapping schedule', 'file', 'tapping_schedule.xlsx', 102, 2],
+        ['liza.ramos@email.com', 'Latex quality checklist', 'file', 'latex_qc_checklist.pdf', 410, 1],
+        ['alex.v@email.com', 'Nursery plot sketch', 'photo', 'nursery_plot.png', 1843, 0],
+        ['rogelio.m@email.com', 'Tapping practice clip', 'video', 'tapping_practice.mp4', 19046, 2],
+    ],
+    // An activity group with a short conversation, and an agency-wide group
+    groups: [
+        {
+            name: 'Rubber Production Training', scope: 'activity',
+            messages: [
+                ['m.flores@prri.gov.ph', 'Good morning, everyone! Please bring your boots and hats for the demo farm session this afternoon.'],
+                ['juan.delacruz@email.com', 'Noted, Ma’am. Will the tapping knives be provided or should we bring our own?'],
+                ['alexis.ramos@prri.gov.ph', 'Knives and training kits will be provided at the registration table. See you at 1:00 PM.'],
+            ],
+        },
+        { name: 'PRRI Participant Support', scope: 'agency', messages: [['alexis.ramos@prri.gov.ph', 'Reminder: certificates are released after the final day.']] },
+    ],
+};
+
 module.exports = {
     SUPER_ADMIN, DEMO_PASSWORD, STAFF, AGENCIES, APPLICATIONS, PARTNERS, FUNDING, ANNUAL_BUDGET, ACTIVITIES, ACTIVITY_DETAILS,
-    BUDGET_ITEMS, PLANS, PARTICIPANTS, PARTICIPANT_PASSWORD, INVITES, NOTIFICATIONS, AUDIT,
+    BUDGET_ITEMS, PLANS, PARTICIPANTS, PARTICIPANT_PASSWORD, INVITES, NOTIFICATIONS, AUDIT, WORKSPACE,
 };

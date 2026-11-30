@@ -4,11 +4,9 @@ import { PageWrapper, PageHeader, SectionLabel } from '../../layout/PageWrapper'
 import { BarChart, Badge, Button, DataTable, Donut, Field, Icon, Legend, Metric, Modal, Panel, PanelTitle, Select, inputCls } from '../../ui';
 import { useAuth } from '../../../context/AuthContext';
 import { useStore } from '../../../hooks/useStore';
-import { peso } from '../../../data/mockData';
-import { MONTH_NAMES, activityInRange, estOf, parseRange } from '../../../lib/budgetModel';
+import { MONTH_NAMES, activityInRange, estOf, parseRange, peso, todayIso } from '../../../lib/budgetModel';
 import { ActivityPicker, PeriodFilter } from '../../shared/Filters';
 
-const TODAY = '2025-06-18';
 
 function csv(rows, name) {
   const body = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -120,7 +118,7 @@ export default function Budget() {
 
   const over = f.filter((r) => r.hasActual && r.act > r.estRecorded).map((r) => ({ key: r.a.id, id: r.a.id, title: r.a.title, note: `${peso(r.act - r.estRecorded)} over` }));
   const noBudget = f.filter((r) => (r.a.status === 'Completed' || r.a.status === 'Ongoing') && !r.hasItems).map((r) => ({ key: r.a.id, id: r.a.id, title: r.a.title, note: 'No budget' }));
-  const notConducted = plans.filter((p) => p.end < TODAY).map((p) => ({ key: p.id, title: p.title, note: p.end }));
+  const notConducted = plans.filter((p) => p.end < todayIso()).map((p) => ({ key: p.id, title: p.title, note: p.end }));
 
   const summaryCols = (label) => [
     { key: 'name', label, render: (r) => <span className="text-ink-950">{r.name}</span> },

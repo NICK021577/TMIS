@@ -4,15 +4,15 @@ import { ActionIcon, Badge, Button, Callout, DataTable, Drawer, Field, Icon, Met
 import { useEditing } from './editContext';
 import { useAuth } from '../../context/AuthContext';
 import { useStore } from '../../hooks/useStore';
-import { peso } from '../../data/mockData';
-import { estOf } from '../../lib/budgetModel';
-
-const RESOURCES = ['None', 'Rubber seedlings', 'Fertilizer', 'Training kits', 'Venue'];
-const todayStr = '2025-06-18';
+import { estOf, peso, todayIso } from '../../lib/budgetModel';
+import { fileUrl } from '../../lib/api';
 
 function AddItemDrawer({ activityId, onClose }) {
-  const { addItem, notify, fundingNames, budgetCategories: BUDGET_CATEGORIES } = useStore();
-  const [f, setF] = useState({ category: BUDGET_CATEGORIES[0], item: '', qty: 1, unit: 0, funding: fundingNames[0] ?? '', resource: 'None' });
+  const { addItem, notify, fundingNames, budgetCategories: BUDGET_CATEGORIES, resources, items } = useStore();
+  // a resource of this activity (Resources tab) that no budget line pays for yet
+  const linked = new Set(items.filter((i) => i.activityId === activityId && i.resource).map((i) => i.resource));
+  const free = resources.filter((r) => !linked.has(r.resource));
+  const [f, setF] = useState({ category: BUDGET_CATEGORIES[0], item: '', qty: 1, unit: 0, funding: fundingNames[0] ?? '', resourceId: '' });
   const est = Number(f.qty) * Number(f.unit);
   return (
     <Drawer
@@ -21,7 +21,7 @@ function AddItemDrawer({ activityId, onClose }) {
       onClose={onClose}
       footer={<>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button disabled={!f.item.trim() || !(est > 0)} onClick={() => { addItem({ activityId, category: f.category, item: f.item.trim(), qty: Number(f.qty), unit: Number(f.unit), funding: f.funding, resource: f.resource === 'None' ? undefined : f.resource }); notify?.('Budget item added'); onClose(); }}>Add item</Button>
+        <Button disabled={!f.item.trim() || !(est > 0)} onClick={async () => { onClose(); if (await addItem({ activityId, category: f.category, item: f.item.trim(), qty: Number(f.qty), unit: Number(f.unit), funding: f.funding, resourceId: f.resourceId ? Number(f.resourceId) : undefined })) notify?.('Budget item added'); }}>Add item</Button>
       </>}
     >
       <Field label="Category"><select className={inputCls} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>{BUDGET_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>
@@ -31,7 +31,12 @@ function AddItemDrawer({ activityId, onClose }) {
         <Field label="Unit cost (₱)"><input type="number" min="0" className={inputCls} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} /></Field>
       </div>
       <Field label="Funding source"><select className={inputCls} value={f.funding} onChange={(e) => setF({ ...f, funding: e.target.value })}>{fundingNames.map((c) => <option key={c}>{c}</option>)}</select></Field>
-      <Field label="Linked resource"><select className={inputCls} value={f.resource} onChange={(e) => setF({ ...f, resource: e.target.value })}>{RESOURCES.map((c) => <option key={c}>{c}</option>)}</select></Field>
+      <Field label="Linked resource" hint={resources.length ? 'Which resource from the Resources tab this line pays for (optional).' : 'Add resources in the Resources tab to link one here.'}>
+        <select className={inputCls} value={f.resourceId} onChange={(e) => setF({ ...f, resourceId: e.target.value })}>
+          <option value="">None</option>
+          {free.map((r) => <option key={r.id} value={r.id}>{r.resource} ({r.type})</option>)}
+        </select>
+      </Field>
       <div className="glass-inset flex items-center justify-between rounded-2xl px-4 py-3 text-[13px]">
         <span className="text-ink-500">Allocated amount</span><strong className="font-medium text-ink-950">{peso(est || 0)}</strong>
       </div>
@@ -40,8 +45,19 @@ function AddItemDrawer({ activityId, onClose }) {
 }
 
 function ActualDrawer({ item, onClose }) {
-  const { recordActual, notify } = useStore();
-  const [f, setF] = useState({ actual: item.actual ?? '', date: item.actualDate ?? todayStr, receipt: item.receipt ?? '', remarks: item.remarks ?? '' });
+  const { recordActual, notify, openActivity } = useStore();
+  const [f, setF] = useState({ actual: item.actual ?? '', date: item.actualDate ?? todayIso(), file: null, remarks: item.remarks ?? '' });
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    const ok = await recordActual(item.id, { actual: Number(f.actual), actualDate: f.date, remarks: f.remarks.trim(), receiptFile: f.file });
+    setSaving(false);
+    if (!ok) return;
+    // the receipt is now one of the activity's documents; refresh so the Documents tab shows it
+    if (f.file) openActivity(item.activityId);
+    notify?.('Expense recorded');
+    onClose();
+  };
   return (
     <Drawer
       title="Record expense"
@@ -49,15 +65,17 @@ function ActualDrawer({ item, onClose }) {
       onClose={onClose}
       footer={<>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button disabled={!(Number(f.actual) >= 0) || f.actual === ''} onClick={() => { recordActual(item.id, { actual: Number(f.actual), actualDate: f.date, receipt: f.receipt || undefined, remarks: f.remarks || undefined }); notify?.('Expense recorded'); onClose(); }}>Save</Button>
+        <Button disabled={!(Number(f.actual) >= 0) || f.actual === '' || saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</Button>
       </>}
     >
       <Callout tone="info" icon="file">Allocated budget: <strong>{peso(estOf(item))}</strong>. A receipt also appears in Documents with type Receipt.</Callout>
       <Field label="Expense amount (₱)"><input type="number" min="0" className={inputCls} value={f.actual} onChange={(e) => setF({ ...f, actual: e.target.value })} autoFocus /></Field>
       <Field label="Date"><input type="date" className={inputCls} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
       <Field label="Receipt">
-        <input type="file" className={inputCls + ' pt-2'} onChange={(e) => setF({ ...f, receipt: e.target.files?.[0]?.name ?? '' })} />
-        {f.receipt && <small className="text-[11px] text-ink-500">{f.receipt}</small>}
+        <input type="file" accept=".pdf,.jpg,.jpeg,.png" className={inputCls + ' pt-2'} onChange={(e) => setF({ ...f, file: e.target.files?.[0] ?? null })} />
+        <small className="text-[11px] text-ink-500">
+          {f.file ? `${f.file.name} will be uploaded` : item.receipt ? `Current receipt: ${item.receipt}. Choose a file to replace it.` : 'PDF, JPG or PNG, up to 10 MB'}
+        </small>
       </Field>
       <Field label="Remarks"><textarea rows={3} className={textareaCls} value={f.remarks} onChange={(e) => setF({ ...f, remarks: e.target.value })} /></Field>
     </Drawer>
@@ -106,7 +124,12 @@ export default function BudgetTab({ activity }) {
     { key: 'actual', label: 'Expenses', className: 'text-right', render: (i) => (i.actual != null ? <span className="tabular-nums">{peso(i.actual)}</span> : dash) },
     { key: 'diff', label: 'Difference', className: 'text-right', render: (i) => (i.actual != null ? <span className={`tabular-nums ${i.actual > estOf(i) ? 'text-danger' : 'text-emerald-600'}`}>{peso(i.actual - estOf(i))}</span> : dash) },
     { key: 'rem', label: 'Remaining', className: 'text-right', render: (i) => <span className={`tabular-nums ${estOf(i) - (i.actual ?? 0) < 0 ? 'text-danger' : 'text-ink-950'}`}>{peso(estOf(i) - (i.actual ?? 0))}</span> },
-    { key: 'receipt', label: 'Receipt', render: (i) => (i.receipt ? <span className="text-xs text-brand-700">{i.receipt}</span> : dash) },
+    {
+      key: 'receipt', label: 'Receipt',
+      render: (i) => (i.receipt
+        ? <a href={fileUrl(i.receiptUrl)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title={i.remarks || undefined} className="inline-flex max-w-[150px] items-center gap-1 text-xs text-brand-700 hover:underline"><Icon name="file" size={12} /><span className="truncate">{i.receipt}</span></a>
+        : dash),
+    },
     {
       key: 'act', label: 'Actions', className: 'text-right',
       render: (i) => (

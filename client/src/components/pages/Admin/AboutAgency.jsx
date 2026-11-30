@@ -1,13 +1,12 @@
 import { useNavigate } from 'react-router-dom';
 import { PageWrapper, PageHeader } from '../../layout/PageWrapper';
 import { Badge, Button, Icon, Panel, PanelTitle } from '../../ui';
-import { AGENCY } from '../../../data/mockData';
 import { useStore } from '../../../hooks/useStore';
 import { AgencyMark } from '../../ui/AgencyMark';
 import { copyText } from '../../../lib/download';
 
 export default function AboutAgency({ notify }) {
-  const { activities, profile } = useStore();
+  const { activities, profile, followers } = useStore();
   const navigate = useNavigate();
   const upcoming = activities.filter((a) => a.status !== 'Completed');
   const values = profile.values.split(';').map((v) => v.trim()).filter(Boolean);
@@ -31,7 +30,7 @@ export default function AboutAgency({ notify }) {
             <p className="mt-1 text-[13px] text-ink-500">{profile.shortName} · {profile.region}{profile.contact ? ` · ${profile.contact}` : ''}</p>
           </div>
           <div className="glass-inset rounded-xl px-4 py-2 text-center">
-            <strong className="block text-lg font-medium leading-none text-ink-950">{AGENCY.subscribers}</strong>
+            <strong className="block text-lg font-medium leading-none text-ink-950">{followers.toLocaleString('en-PH')}</strong>
             <span className="text-xs text-ink-500">Subscribers</span>
           </div>
         </div>

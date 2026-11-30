@@ -1,4 +1,7 @@
-import { TODAY_ISO } from '../data/mockData';
+/** Today in the Philippines, as 2025-06-18. */
+export const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
+export const peso = (n) => `${n < 0 ? '-' : ''}₱${Math.abs(Math.round(n)).toLocaleString('en-PH')}`;
 
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MONTH_INDEX = Object.fromEntries(MONTH_NAMES.map((m, i) => [m.toLowerCase(), i]));
@@ -7,7 +10,7 @@ const pad = (n) => String(n).padStart(2, '0');
 /** "June 17–19, 2025" → { start: "2025-06-17", end: "2025-06-19" } */
 export function parseRange(text) {
   const m = /([A-Za-z]+)\s+(\d{1,2})(?:\s*[–-]\s*(?:([A-Za-z]+)\s+)?(\d{1,2}))?,\s*(\d{4})/.exec(text);
-  if (!m) return { start: TODAY_ISO, end: TODAY_ISO };
+  if (!m) { const today = todayIso(); return { start: today, end: today }; }
   const [, mon, d1, mon2, d2, year] = m;
   const a = MONTH_INDEX[mon.toLowerCase()] ?? 0;
   const b = mon2 ? MONTH_INDEX[mon2.toLowerCase()] ?? a : a;

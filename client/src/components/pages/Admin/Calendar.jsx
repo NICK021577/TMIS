@@ -6,12 +6,10 @@ import { Badge, Button, Callout, Drawer, Field, IconButton, KeyValue, Modal, Pan
 import { useAuth } from '../../../context/AuthContext';
 import { useStore } from '../../../hooks/useStore';
 import CreateWizard from '../../activity/CreateWizard';
-import { TODAY_ISO, peso } from '../../../data/mockData';
-import { MONTH_NAMES, buildEvents, formatRange, overlapsFor } from '../../../lib/budgetModel';
+import { MONTH_NAMES, buildEvents, formatRange, overlapsFor, peso, todayIso } from '../../../lib/budgetModel';
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const YEAR = 2025;
-const iso = (m, d) => `${YEAR}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const isoOf = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 const TYPE_COLOR = {
   'Skills Training':    { chip: 'bg-emerald-100 text-emerald-800', dot: 'bg-emerald-400' },
   'Extension Activity': { chip: 'bg-sky-100 text-sky-800',         dot: 'bg-sky-400' },
@@ -94,7 +92,15 @@ export default function Calendar() {
   const { activities, items, plans, published, removePlan, allFundingNames, activityTypes: ACTIVITY_TYPES } = useStore();
   const isAdmin = role === 'Agency Administrator' || role === 'Super Admin';
 
-  const [month, setMonth] = useState(5);
+  // Opens on the current month; the arrows move across years
+  const today = todayIso();
+  const [{ year: YEAR, month }, setView] = useState(() => ({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) - 1 }));
+  const shiftMonth = (by) => setView(({ year, month: m }) => {
+    const n = year * 12 + m + by;
+    return { year: Math.floor(n / 12), month: ((n % 12) + 12) % 12 };
+  });
+  const iso = (m, d) => isoOf(YEAR, m, d);
+  const inYear = (e) => e.start.slice(0, 4) <= String(YEAR) && e.end.slice(0, 4) >= String(YEAR);
   const [type, setType] = useState('All types');
   const [status, setStatus] = useState('All statuses');
   const [funding, setFunding] = useState('All funding');
@@ -105,9 +111,11 @@ export default function Calendar() {
 
   const all = useMemo(() => buildEvents(activities, plans, items, published), [activities, plans, items, published]);
   const events = all.filter((e) => (type === 'All types' || e.type === type) && (status === 'All statuses' || e.status === status) && (funding === 'All funding' || e.funding === funding));
-  const monthEvents = events.filter((e) => Number(e.start.slice(5, 7)) - 1 === month);
+  const monthStart = iso(month, 1);
+  const monthEnd = iso(month, new Date(YEAR, month + 1, 0).getDate());
+  const monthEvents = events.filter((e) => e.start <= monthEnd && e.end >= monthStart);
   const open = all.find((e) => e.key === openKey);
-  const listEvents = scope === 'year' ? events : monthEvents;
+  const listEvents = scope === 'year' ? events.filter(inYear) : monthEvents;
 
   const first = new Date(YEAR, month, 1).getDay();
   const days = new Date(YEAR, month + 1, 0).getDate();
@@ -188,9 +196,9 @@ export default function Calendar() {
         <Panel>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <IconButton icon="back" label="Previous month" size={32} onClick={() => setMonth((m) => (m + 11) % 12)} />
+              <IconButton icon="back" label="Previous month" size={32} onClick={() => shiftMonth(-1)} />
               <h2 className="min-w-[132px] text-center text-[15px] font-medium text-ink-950">{MONTH_NAMES[month]} {YEAR}</h2>
-              <IconButton icon="arrow" label="Next month" size={32} onClick={() => setMonth((m) => (m + 1) % 12)} />
+              <IconButton icon="arrow" label="Next month" size={32} onClick={() => shiftMonth(1)} />
             </div>
             {overlapDays > 0 && <Badge value={`${overlapDays} day${overlapDays > 1 ? 's' : ''} with overlapping events`} tone="warn" variant="pill" />}
           </div>
@@ -200,13 +208,13 @@ export default function Calendar() {
             {cells.map((d, i) => {
               if (!d) return <span key={`b${i}`} />;
               const ev = eventsOn(d);
-              const today = iso(month, d) === TODAY_ISO;
+              const isToday = iso(month, d) === today;
               const overlap = ev.length > 1;
               return (
                 <div key={d} title={overlap ? `Overlap: ${ev.map((e) => e.title).join(', ')}` : undefined}
-                  className={`min-h-[96px] rounded-2xl p-1.5 text-left ${overlap ? 'bg-amber-100/60 ring-1 ring-amber-200' : 'glass-inset'} ${today ? '!ring-2 !ring-brand-500' : ''}`}>
+                  className={`min-h-[96px] rounded-2xl p-1.5 text-left ${overlap ? 'bg-amber-100/60 ring-1 ring-amber-200' : 'glass-inset'} ${isToday ? '!ring-2 !ring-brand-500' : ''}`}>
                   <div className="flex items-center justify-between">
-                    <span className={`grid h-6 w-6 place-items-center rounded-full text-xs ${today ? 'bg-brand-600 text-white' : 'text-ink-800'}`}>{d}</span>
+                    <span className={`grid h-6 w-6 place-items-center rounded-full text-xs ${isToday ? 'bg-brand-600 text-white' : 'text-ink-800'}`}>{d}</span>
                     {overlap && <span className="text-[10px] text-amber-700">Overlap</span>}
                   </div>
                   <div className="mt-1 space-y-0.5">

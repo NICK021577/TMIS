@@ -20,9 +20,9 @@ export default function NotificationsPopover() {
       width={360}
       trigger={({ open: isOpen, toggle }) => (
         <button onClick={toggle} aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} aria-expanded={isOpen}
-          className={`relative grid h-10 w-10 place-items-center rounded-full text-ink-600 transition-colors hover:bg-white/60 ${isOpen ? 'bg-white/70' : ''}`}>
-          <Icon name="bell" size={18} />
-          {unread > 0 && <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-brand-600 px-1 text-[9px] font-medium text-white">{unread}</span>}
+          className={`relative grid h-10 w-10 place-items-center rounded-full bg-white text-ink-900 shadow-[0_2px_8px_rgba(30,50,120,0.12)] ring-1 ring-black/5 transition-all hover:text-brand-700 hover:shadow-[0_4px_14px_rgba(30,70,180,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${isOpen ? 'text-brand-700 ring-2 ring-brand-300' : ''}`}>
+          <Icon name="bell" size={19} />
+          {unread > 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-brand-600 px-1 text-[10px] font-semibold text-white ring-2 ring-white">{unread > 9 ? '9+' : unread}</span>}
         </button>
       )}
     >

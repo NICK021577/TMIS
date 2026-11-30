@@ -9,6 +9,7 @@ const ActualCostModel = new Schema({
     recorded_by: { type: Number, integer: true, required: true, ref: 'user' },
     amount: { type: Number, sqlType: 'numeric(14,2)', required: true },
     incurred_on: { type: Date, sqlType: 'date', required: true },
+    remarks: { type: String, trim: true, maxlength: 1000 },
 });
 
 module.exports = models.actual_cost || model('actual_cost', ActualCostModel);

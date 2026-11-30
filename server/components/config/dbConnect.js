@@ -1,12 +1,12 @@
 const postgresModule = require('postgres');
 const postgres = postgresModule.default || postgresModule;
-const { DATABASE_URL } = require('./config');
+const { DATABASE_URL, DATABASE_HOST, DATABASE_PORT, DATABASE_NAME, DATABASE_USER } = require('./config');
 
 const sql = postgres(DATABASE_URL, {
-    host: "aws-0-ap-northeast-1.pooler.supabase.com",
-    port: "5432",
-    database: "postgres",
-    user: "postgres.oxbrsxirkmhwpooilnll",
+    host: DATABASE_HOST,
+    port: DATABASE_PORT,
+    database: DATABASE_NAME,
+    user: DATABASE_USER,
 });
 
 // postgres.js connects lazily, so run a real query to prove the connection works.

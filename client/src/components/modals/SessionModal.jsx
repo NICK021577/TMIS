@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Button, Field, Modal, inputCls } from '../ui';
-import { DAYS } from '../../data/workspaceData';
-import { endOf, startOf, timeText } from '../../lib/sessions';
+import { endOf, startOf } from '../../lib/sessions';
 
 /**
  * SessionModal — add or edit a learning session.
@@ -12,7 +11,7 @@ import { endOf, startOf, timeText } from '../../lib/sessions';
  *   preset   { day, period } to start a new session in a given block
  *   sessions every session of the activity, for the overlap warning
  */
-export default function SessionModal({ days = DAYS, initial, preset, sessions = [], onSave, onClose }) {
+export default function SessionModal({ days, initial, preset, sessions = [], onSave, onClose }) {
   const editing = !!initial;
   const [f, setF] = useState(() => (initial
     ? { day: initial.day, period: initial.period, start: startOf(initial), end: endOf(initial), title: initial.title, speaker: initial.speaker, room: initial.room }
@@ -26,11 +25,9 @@ export default function SessionModal({ days = DAYS, initial, preset, sessions = 
   const sameBlock = sessions.filter((s) => s.id !== initial?.id && s.day === Number(f.day) && s.period === f.period);
 
   const submit = () => {
-    const d = days.find((x) => x.n === Number(f.day)) ?? days[0];
+    // a new session has no id yet; the server gives it one
     onSave({
-      ...(initial ?? { files: 0, status: 'Upcoming' }),
-      id: initial?.id ?? Date.now(), day: Number(f.day), period: f.period,
-      date: d.label.split(',')[0].replace('June', 'Jun'), start: f.start, end: f.end, time: timeText(f.start, f.end),
+      id: initial?.id, day: Number(f.day), period: f.period, start: f.start, end: f.end,
       title: f.title.trim(), speaker: f.speaker.trim(), room: f.room.trim(),
     });
     onClose();

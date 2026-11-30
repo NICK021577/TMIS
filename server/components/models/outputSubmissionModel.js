@@ -11,6 +11,7 @@ const OutputSubmissionModel = new Schema({
     title: { type: String, required: true, trim: true, maxlength: 255 },
     kind: { type: String, required: true, trim: true, maxlength: 20, enum: ['photo', 'file', 'video'] },
     file_ref: { type: String, required: true, trim: true, maxlength: 500 },
+    file_name: { type: String, trim: true, maxlength: 255 },
     size_bytes: { type: Number, integer: true, required: true },
     submitted_at: { type: Date, required: true },
 });

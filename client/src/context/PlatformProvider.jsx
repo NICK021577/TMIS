@@ -87,9 +87,13 @@ export function PlatformProvider({ children, notify }) {
     () => api('/platform/settings', { method: 'PUT', body: { patch, what } }),
   ), [run]);
 
-  /** Opens (inline) or downloads an application's document. The session cookie goes along with the request. */
-  const openDocument = useCallback((app, doc, inline) => {
-    window.open(`${import.meta.env.VITE_API_URL || '/api'}/platform/applications/${app.id}/documents/${doc.docId}${inline ? '?inline=1' : ''}`, '_blank', 'noopener');
+  /**
+   * An application's document in the shape the document preview uses: { file, type, size, url (view), downloadUrl }.
+   * The session cookie goes along with the request.
+   */
+  const documentOf = useCallback((app, doc, label) => {
+    const base = `${import.meta.env.VITE_API_URL || '/api'}/platform/applications/${app.id}/documents/${doc.docId}`;
+    return { file: doc.file, type: doc.kind || label, size: doc.size, uploaded: app.submitted, url: `${base}?inline=1`, downloadUrl: base };
   }, []);
 
   const value = useMemo(() => {
@@ -97,9 +101,9 @@ export function PlatformProvider({ children, notify }) {
     return {
       ...s,
       openApplications: s.applications.filter((a) => OPEN.includes(a.status)),
-      decideApplication, createAgency, toggleSuspend, toggleAccount, toggleMembership, removeMembership, resetPassword, updateSettings, openDocument, reload: load, notify,
+      decideApplication, createAgency, toggleSuspend, toggleAccount, toggleMembership, removeMembership, resetPassword, updateSettings, documentOf, reload: load, notify,
     };
-  }, [state, decideApplication, createAgency, toggleSuspend, toggleAccount, toggleMembership, removeMembership, resetPassword, updateSettings, openDocument, load, notify]);
+  }, [state, decideApplication, createAgency, toggleSuspend, toggleAccount, toggleMembership, removeMembership, resetPassword, updateSettings, documentOf, load, notify]);
 
   // Pages read settings into their drafts when they open, so they wait for the first load
   if (!state) {

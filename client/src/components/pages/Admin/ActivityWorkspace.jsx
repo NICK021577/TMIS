@@ -1,5 +1,5 @@
 import { useConfirm } from '../../modals/confirmContext';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { PageWrapper } from '../../layout/PageWrapper';
 import { Badge, Button, Icon, Tabs } from '../../ui';
@@ -37,7 +37,7 @@ const TABS = [
 export default function ActivityWorkspace({ notify }) {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { activities, details, restoreDetails, updateActivity, staffDays } = useStore();
+  const { activities, details, restoreDetails, updateActivity, staffDays, ws, wsReady, openActivity } = useStore();
   const { user, role } = useAuth();
   const [tab, setTab] = useState('overview');
   const [editing, setEditing] = useState(false);
@@ -45,6 +45,10 @@ export default function ActivityWorkspace({ notify }) {
   const confirm = useConfirm();
 
   const activity = activities.find((a) => String(a.id) === id);
+  const activityId = activity?.id;
+
+  // Load this activity's sessions, staffing, attendance, feedback… when it opens
+  useEffect(() => { if (activityId != null) openActivity(activityId); }, [activityId, openActivity]);
 
   if (!activity) {
     return (
@@ -75,9 +79,13 @@ export default function ActivityWorkspace({ notify }) {
 
       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <div className="mb-2 flex items-center gap-3">
+          <div className="mb-2 flex flex-wrap items-center gap-3">
             <Badge value={activity.status} />
             <span className="text-xs text-ink-500">{activity.type}</span>
+            {/* the status is changed from the Activities list (Actions column) */}
+            {activity.statusMode === 'manual' && ['Upcoming', 'Ongoing', 'Completed'].includes(activity.status) && (
+              <span className="text-[11px] text-ink-400">Status set by hand</span>
+            )}
           </div>
           <h1 className="text-[22px] font-medium leading-tight tracking-[-0.3px] text-ink-950">{activity.title}</h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] text-ink-500">
@@ -117,6 +125,12 @@ export default function ActivityWorkspace({ notify }) {
 
       <Tabs tabs={TABS} value={tab} onChange={pick} />
 
+      {!(wsReady && ws.activityId === activity.id) ? (
+        <div className="glass-panel mt-4 grid place-items-center gap-2 rounded-[18px] py-16 text-center">
+          <Icon name="clock" size={20} className="text-ink-400" />
+          <span className="text-[13px] text-ink-500">Loading this activity…</span>
+        </div>
+      ) : (
       <EditContext.Provider value={editing && level === 'edit'}>
       <AccessContext.Provider value={{ level, editing, label: roleLabel }}>
 
@@ -136,6 +150,7 @@ export default function ActivityWorkspace({ notify }) {
       {tab === 'report'       && <ReportTab activity={activity} notify={notify} />}
       </AccessContext.Provider>
       </EditContext.Provider>
+      )}
     </PageWrapper>
   );
 }

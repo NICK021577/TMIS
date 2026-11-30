@@ -5,17 +5,14 @@ import { useEditing } from './editContext';
 import FeedbackSummary from './FeedbackSummary';
 import FeedbackResponses from './FeedbackResponses';
 import { sessionOrder } from '../../lib/sessions';
-import { AGREE, EMOJI, EMOJI_WORDS, Q_TYPES, optionsFor, typeLabel } from '../../lib/feedbackTypes';
+import { AGREE, EMOJI, EMOJI_WORDS, Q_TYPES, STANDARD_QUESTIONS, copyQuestions, newQuestionId, optionsFor, typeLabel } from '../../lib/feedbackTypes';
 import { useStore } from '../../hooks/useStore';
 import CertificateCanvas, { CERT_COLORS, CERT_STYLES, DEFAULT_TEMPLATE, certificateDocument } from '../modals/CertificateCanvas';
 import CertificatePreviewModal from '../modals/CertificatePreviewModal';
 import DocumentPreviewModal, { downloadDoc } from '../modals/DocumentPreviewModal';
 import UploadDocumentModal from '../modals/UploadDocumentModal';
 import SignaturePadModal from '../modals/SignaturePadModal';
-import { certificateHtml, downloadFile } from '../../lib/download';
-import {
-  CERT_ROWS, FEEDBACK_FORM, OUTPUT_SUBMISSIONS, REENTRY,
-} from '../../data/workspaceData';
+import { downloadFile } from '../../lib/download';
 
 /* ── shared bits ──────────────────────────────────────────────────── */
 
@@ -46,14 +43,13 @@ const personCell = (name) => (
 export function DocumentsTab({ notify }) {
   const editing = useEditing();
   const confirm = useConfirm();
-  const { documents, setDocuments } = useStore();
+  const { documents, uploadDocument, deleteDocument } = useStore();
   const [viewing, setViewing] = useState(null);
   const [uploading, setUploading] = useState(false);
 
   const remove = async (d) => {
     if (await confirm({ tone: 'danger', title: 'Delete this document?', message: `“${d.file}” will be removed from this activity.`, confirmLabel: 'Delete document' })) {
-      setDocuments((l) => l.filter((x) => x.id !== d.id));
-      notify?.('Document deleted');
+      if (await deleteDocument(d.id)) notify?.('Document deleted');
     }
   };
 
@@ -83,7 +79,7 @@ export function DocumentsTab({ notify }) {
       <DataTable columns={columns} rows={documents} empty="No documents uploaded yet." />
       <p className="border-t border-[var(--glass-divider)] px-5 py-3 text-xs text-ink-500">Receipts attached in the Budget tab also appear here with type Receipt.</p>
       {viewing && <DocumentPreviewModal doc={viewing} onClose={() => setViewing(null)} notify={notify} />}
-      {uploading && <UploadDocumentModal onSave={(d) => { setDocuments((l) => [d, ...l]); notify?.(`${d.file} uploaded`); }} onClose={() => setUploading(false)} />}
+      {uploading && <UploadDocumentModal onSave={async ({ type, file }) => { if (await uploadDocument(type, file)) notify?.(`${file.name} uploaded`); }} onClose={() => setUploading(false)} />}
     </Panel>
   );
 }
@@ -92,13 +88,13 @@ export function DocumentsTab({ notify }) {
 const TYPE_ICON = { Photo: 'image', File: 'file', Video: 'camera' };
 
 export function OutputsTab({ notify }) {
-  const editing = useEditing();
+  const { ws } = useStore();
   const [viewing, setViewing] = useState(null);
   const [filter, setFilter] = useState('All');
-
-
-  const subs = OUTPUT_SUBMISSIONS.filter((s) => filter === 'All' || s.type === filter);
-  const counts = (t) => OUTPUT_SUBMISSIONS.filter((s) => s.type === t).length;
+  const all = ws.outputs;
+  const subs = all.filter((s) => filter === 'All' || s.type === filter);
+  const counts = (t) => all.filter((s) => s.type === t).length;
+  const asDoc = (s) => ({ ...s, type: `${s.type} output`, uploaded: s.submitted });
 
   const columns = [
     {
@@ -122,8 +118,8 @@ export function OutputsTab({ notify }) {
       key: 'actions', label: 'Actions', className: 'text-right',
       render: (s) => (
         <div className="flex justify-start gap-0.5">
-          <ActionIcon icon="eye" label={`View ${s.type.toLowerCase()}`} onClick={() => setViewing({ file: s.file, type: `${s.type} output`, size: s.size, uploaded: s.submitted })} />
-          <ActionIcon icon="download" label="Download" tone="brand" onClick={() => { downloadDoc({ file: s.file, type: `${s.type} output`, size: s.size, uploaded: s.submitted }); notify?.(`Downloading ${s.file}`); }} />
+          <ActionIcon icon="eye" label={`View ${s.type.toLowerCase()}`} onClick={() => setViewing(asDoc(s))} />
+          <ActionIcon icon="download" label="Download" tone="brand" onClick={() => { downloadDoc(asDoc(s)); notify?.(`Downloading ${s.file}`); }} />
         </div>
       ),
     },
@@ -140,9 +136,9 @@ export function OutputsTab({ notify }) {
             <p className="mt-0.5 text-xs text-ink-500">Photos, files and videos participants attach from the mobile app</p>
           </div>
           <Pills value={filter} onChange={setFilter}
-            options={[{ id: 'All', label: `All (${OUTPUT_SUBMISSIONS.length})` }, { id: 'Photo', label: `Photos (${counts('Photo')})` }, { id: 'File', label: `Files (${counts('File')})` }, { id: 'Video', label: `Videos (${counts('Video')})` }]} />
+            options={[{ id: 'All', label: `All (${all.length})` }, { id: 'Photo', label: `Photos (${counts('Photo')})` }, { id: 'File', label: `Files (${counts('File')})` }, { id: 'Video', label: `Videos (${counts('Video')})` }]} />
         </div>
-        <DataTable columns={columns} rows={subs} empty="No outputs of this type yet." />
+        <DataTable columns={columns} rows={subs} empty={all.length ? 'No outputs of this type yet.' : 'No outputs yet. Participants attach them from the mobile app.'} />
       </Panel>
     </div>
   );
@@ -185,12 +181,11 @@ function AddFormModal({ freeDays, forms, dayLabel, onAdd, onClose }) {
   const choices = [
     { id: 'blank', title: 'Blank form', sub: 'Start empty and add your own questions' },
     ...forms.map((f) => ({ id: `copy-${f.id}`, title: `Copy Day ${f.day}’s form`, sub: `${f.questions.length} question${f.questions.length === 1 ? '' : 's'} you can change after` })),
-    { id: 'standard', title: 'Standard questions', sub: `${FEEDBACK_FORM.length} common questions: overall stars, content and resource person, venue, feeling, pace, recommend, comments` },
+    { id: 'standard', title: 'Standard questions', sub: `${STANDARD_QUESTIONS.length} common questions: overall stars, content and resource person, venue, feeling, pace, recommend, comments` },
   ];
   const add = () => {
-    const src = start === 'standard' ? FEEDBACK_FORM : start.startsWith('copy-') ? forms.find((f) => `copy-${f.id}` === start)?.questions ?? [] : [];
-    const stamp = Date.now();
-    onAdd(Number(day), src.map((q, i) => ({ ...q, options: q.options ? [...q.options] : undefined, id: stamp + i })));
+    const src = start === 'standard' ? STANDARD_QUESTIONS : start.startsWith('copy-') ? forms.find((f) => `copy-${f.id}` === start)?.questions ?? [] : [];
+    onAdd(Number(day), copyQuestions(src));
     onClose();
   };
   return (
@@ -237,7 +232,7 @@ function FeedbackForm({ notify }) {
   const patchForm = (id, patch) => setForms((l) => l.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   const setQuestions = (id, fn) => setForms((l) => l.map((f) => (f.id === id ? { ...f, questions: fn(f.questions) } : f)));
   const patchQ = (fid, qid, patch) => setQuestions(fid, (l) => l.map((x) => (x.id === qid ? { ...x, ...patch } : x)));
-  const addQuestion = (fid) => { const id = Date.now(); setQuestions(fid, (l) => [...l, { id, text: '', type: 'Rating', required: false }]); setFresh(id); };
+  const addQuestion = (fid) => { const id = newQuestionId(); setQuestions(fid, (l) => [...l, { id, text: '', type: 'Rating', required: false }]); setFresh(id); };
   const move = (fid, i, by) => setQuestions(fid, (l) => { const n = [...l]; const j = i + by; if (j < 0 || j >= n.length) return l; [n[i], n[j]] = [n[j], n[i]]; return n; });
   const removeForm = async (f) => {
     if (await confirm({ tone: 'danger', title: `Remove the Day ${f.day} form?`, message: 'Participants will no longer be asked for feedback for that day. Answers already collected are kept.', confirmLabel: 'Remove form' })) {
@@ -256,7 +251,7 @@ function FeedbackForm({ notify }) {
         const options = staffDays.filter((d) => d.n === f.day || !usedDays.has(d.n));
         const daySessions = sessions.filter((s) => s.day === f.day).sort(sessionOrder);
         return (
-          <Panel key={f.id} pad={false} className="overflow-hidden">
+          <Panel key={f.key ?? f.id} pad={false} className="overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-3 p-5 pb-3">
               <div className="flex min-w-0 items-center gap-3">
                 <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-xl bg-brand-100 text-[13px] font-medium text-brand-700">{f.day}</span>
@@ -278,13 +273,13 @@ function FeedbackForm({ notify }) {
             </div>
             <ol className="space-y-3 px-5 pb-5">
               {f.questions.map((q, i) => (
-                <li key={q.id} className="glass-inset rounded-2xl p-4">
+                <li key={q.key ?? q.id} className="glass-inset rounded-2xl p-4">
                   <div className="flex flex-wrap items-start gap-3">
                     <span className="mt-1 grid h-6 w-6 flex-shrink-0 place-items-center rounded-full bg-brand-100 text-[11px] font-medium text-brand-700">{i + 1}</span>
                     <div className="min-w-0 flex-1">
                       <input
                         value={q.text} disabled={!editing} aria-label={`Day ${f.day} question ${i + 1}`} placeholder="Type the question"
-                        autoFocus={fresh === q.id}
+                        autoFocus={fresh === (q.key ?? q.id)}
                         onChange={(e) => patchQ(f.id, q.id, { text: e.target.value })}
                         className="w-full rounded-lg bg-transparent text-[13px] font-medium text-ink-950 outline-none placeholder:font-normal placeholder:text-ink-400 enabled:border enabled:border-ink-200 enabled:bg-white enabled:px-2.5 enabled:py-1.5 disabled:cursor-default"
                       />
@@ -322,7 +317,7 @@ function FeedbackForm({ notify }) {
                   {editing && (
                     <div className="mt-1 flex gap-2">
                       <Button size="sm" icon="plus" onClick={() => addQuestion(f.id)}>Add question</Button>
-                      <Button size="sm" variant="secondary" onClick={() => { const stamp = Date.now(); setQuestions(f.id, () => FEEDBACK_FORM.map((q, i) => ({ ...q, options: q.options ? [...q.options] : undefined, id: stamp + i }))); }}>Use standard questions</Button>
+                      <Button size="sm" variant="secondary" onClick={() => setQuestions(f.id, () => copyQuestions(STANDARD_QUESTIONS))}>Use standard questions</Button>
                     </div>
                   )}
                 </li>
@@ -344,7 +339,7 @@ function FeedbackForm({ notify }) {
 
       {adding && (
         <AddFormModal freeDays={freeDays} forms={ordered} dayLabel={dayLabel} onClose={() => setAdding(false)}
-          onAdd={(day, questions) => { setForms((l) => [...l, { id: Date.now(), day, questions }]); notify?.(`Feedback form added for Day ${day}`); }} />
+          onAdd={(day, questions) => { setForms((l) => [...l, { id: `new-form-${Date.now()}`, day, questions }]); notify?.(`Feedback form added for Day ${day}`); }} />
       )}
     </div>
   );
@@ -365,16 +360,22 @@ export function FeedbackTab({ notify }) {
 /* ── Reentry Plans ────────────────────────────────────────────────── */
 export function ReentryTab({ notify }) {
   const editing = useEditing();
+  const { ws, remindReentry } = useStore();
   const [open, setOpen] = useState(null);
   const [viewing, setViewing] = useState(null);
-  const pending = REENTRY.filter((r) => r.status === 'Pending').length;
+  const plans = ws.reentry;
+  const pending = plans.filter((r) => r.status === 'Pending').length;
   const grid = 'grid-cols-[1.1fr_1.4fr_1fr_1fr_110px_40px]';
+  const remind = async () => {
+    const res = await remindReentry();
+    if (res) notify?.(`Reminder sent to ${res.reminded} participant${res.reminded === 1 ? '' : 's'} with a pending plan`);
+  };
 
   return (
     <Panel pad={false} className="overflow-hidden">
       <div className="p-5 pb-3">
         <PanelTitle title="Reentry plans" subtitle="How each participant will apply what they learned. A plan does not have to start right away, and a supporting document can be attached.">
-          <Button variant="secondary" size="sm" disabled={!editing || !pending} onClick={() => notify?.(`Reminder sent to ${pending} participant${pending === 1 ? '' : 's'} with a pending plan`)}>Remind pending</Button>
+          <Button variant="secondary" size="sm" disabled={!editing || !pending} onClick={remind}>Remind pending</Button>
         </PanelTitle>
       </div>
 
@@ -384,7 +385,8 @@ export function ReentryTab({ notify }) {
             <span>Participant</span><span>Planned application</span><span>Timeline</span><span>Supporting document</span><span>Status</span><span />
           </div>
 
-          {REENTRY.map((r) => {
+          {!plans.length && <p className="px-5 py-8 text-center text-[13px] text-ink-500">No one has registered for this activity yet.</p>}
+          {plans.map((r) => {
             const has = r.status !== 'Pending';
             const isOpen = open === r.id;
             return (
@@ -429,7 +431,7 @@ export function ReentryTab({ notify }) {
                           <div className="glass-inset mt-1.5 flex items-center gap-3 rounded-xl p-3">
                             <span className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-lg bg-white text-brand-600"><Icon name="file" size={16} /></span>
                             <span className="min-w-0 flex-1"><strong className="block truncate text-[13px] font-medium text-ink-950">{r.doc.file}</strong><small className="text-[11px] text-ink-500">{r.doc.size}</small></span>
-                            <ActionIcon icon="eye" label="View document" onClick={() => setViewing({ ...r.doc, type: 'Reentry plan document', uploaded: r.timeline })} />
+                            <ActionIcon icon="eye" label="View document" onClick={() => setViewing({ ...r.doc, type: 'Reentry plan document', uploaded: r.submitted })} />
                             <ActionIcon icon="download" label="Download" tone="brand" onClick={() => { downloadDoc({ ...r.doc, type: 'Reentry plan document' }); notify?.(`Downloading ${r.doc.file}`); }} />
                           </div>
                         ) : <p className="mt-1.5 text-[13px] text-ink-500">No document attached. Documents are optional.</p>}
@@ -448,7 +450,6 @@ export function ReentryTab({ notify }) {
 }
 
 /* ── Certificates ─────────────────────────────────────────────────── */
-const sizeOf = (b) => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
 const tplField = 'glass-input h-9 w-full rounded-lg px-3 text-[13px] text-ink-950 placeholder:text-ink-400 disabled:cursor-not-allowed disabled:opacity-60';
 
 const METHODS = [
@@ -459,12 +460,15 @@ const METHODS = [
 export function CertificatesTab({ activity, notify }) {
   const editing = useEditing();
   const confirm = useConfirm();
-  const { profile, logo } = useStore();
-  const [mode, setMode] = useState('auto');
-  const [template, setTemplate] = useState(DEFAULT_TEMPLATE);
-  const [minAtt, setMinAtt] = useState('80');
-  const [rules, setRules] = useState({ feedback: true, reentry: true, output: true, auto: true });
-  const [rows, setRows] = useState(CERT_ROWS);
+  const { profile, logo, ws, setCertificateSettings, releaseCertificates, attachCertificate } = useStore();
+  // The settings are saved as they change; the eligibility rows are computed by the server from the activity's records
+  const { mode, rules, rows } = ws.certificates;
+  const template = { ...DEFAULT_TEMPLATE, ...(ws.certificates.template ?? {}) };
+  const minAtt = String(ws.certificates.minAttendance);
+  const setMode = (m) => setCertificateSettings({ mode: m });
+  const setMinAtt = (v) => setCertificateSettings({ minAttendance: Number(v) });
+  const setRules = (fn) => setCertificateSettings({ rules: fn(rules) });
+  const setTemplate = (fn) => setCertificateSettings({ template: fn(template) });
   const [preview, setPreview] = useState(null);
   const [viewing, setViewing] = useState(null);
   const [signing, setSigning] = useState(null);   // index of the signatory being drawn
@@ -495,38 +499,30 @@ export function CertificatesTab({ activity, notify }) {
 
   const propsFor = (r, t = template) => ({
     name: r.name, activity: activity.title, agency: profile.name, date: activity.date, template: t, logo,
-    initials: profile.shortName.slice(0, 2).toUpperCase(), number: `${profile.shortName}-${activity.id}-${String(r.id).padStart(4, '0')}`,
+    initials: profile.shortName.slice(0, 2).toUpperCase(), number: r.number ?? `${profile.shortName}-${activity.id}-${String(r.id).padStart(4, '0')}`,
   });
-  const toFile = (f) => ({ file: f.name, type: 'Certificate', size: sizeOf(f.size), uploaded: 'Jun 18, 2025', mime: f.type, url: URL.createObjectURL(f) });
 
-  const attach = (id, f) => {
+  const attach = async (id, f) => {
     if (!f) return;
-    setRows((l) => l.map((r) => (r.id === id ? { ...r, file: toFile(f) } : r)));
-    notify?.(`${f.name} attached`);
+    if (await attachCertificate(id, f)) notify?.(`${f.name} attached`);
   };
   // Several files at once: a file goes to the participant whose first and last name appear in its file name.
-  const attachMany = (files) => {
+  const attachMany = async (files) => {
     const norm = (s) => s.toLowerCase().replace(/[^a-z]/g, '');
+    const pairs = eligible.map((r) => [r, files.find((f) => { const n = norm(f.name); return r.name.toLowerCase().split(/\s+/).every((part) => n.includes(norm(part))); })]).filter(([, f]) => f);
     let matched = 0;
-    setRows((l) => l.map((r) => {
-      const hit = files.find((f) => { const n = norm(f.name); return r.name.toLowerCase().split(/\s+/).every((part) => n.includes(norm(part))); });
-      if (!hit) return r;
-      matched += 1;
-      return { ...r, file: toFile(hit) };
-    }));
-    setTimeout(() => notify?.(matched ? `${matched} of ${files.length} files matched to participants by name` : 'No file name matched a participant. Include the participant’s name in the file name.'), 0);
+    for (const [r, f] of pairs) if (await attachCertificate(r.id, f)) matched += 1;
+    notify?.(matched ? `${matched} of ${files.length} files matched to participants by name` : 'No file name matched an eligible participant. Include the participant’s name in the file name.');
   };
 
-  const finish = (ids) => setRows((l) => l.map((r) => (ids.includes(r.id) ? { ...r, cert: 'Released' } : r)));
   const releaseAll = async () => {
     if (!(await confirm({ tone: 'warn', title: `Release ${releasable.length} certificate${releasable.length === 1 ? '' : 's'}?`, message: 'These participants will receive their certificates right away.', detail: manual && attached < eligible.length ? `${eligible.length - attached} eligible participant${eligible.length - attached === 1 ? ' has' : 's have'} no file yet and will be skipped.` : 'A released certificate cannot be taken back.', confirmLabel: 'Release all' }))) return;
-    finish(releasable.map((r) => r.id));
-    notify?.(`${releasable.length} certificate${releasable.length === 1 ? '' : 's'} released`);
+    const res = await releaseCertificates(releasable.map((r) => r.id));
+    if (res) notify?.(`${res.released} certificate${res.released === 1 ? '' : 's'} released`);
   };
   const releaseOne = async (r) => {
     if (!(await confirm({ tone: 'warn', title: `Release certificate to ${r.name}?`, message: 'They will receive it right away.', detail: 'A released certificate cannot be taken back.', confirmLabel: 'Release certificate' }))) return;
-    finish([r.id]);
-    notify?.(`Certificate released to ${r.name}`);
+    if (await releaseCertificates([r.id])) notify?.(`Certificate released to ${r.name}`);
   };
   const download = (r) => {
     if (r.file) { downloadDoc(r.file); notify?.(`Downloading ${r.file.file}`); return; }
@@ -691,7 +687,7 @@ export function CertificatesTab({ activity, notify }) {
             <Button size="sm" icon="award" disabled={!editing || !releasable.length} onClick={releaseAll}>Release all{releasable.length ? ` (${releasable.length})` : ''}</Button>
           </PanelTitle>
         </div>
-        <DataTable columns={columns} rows={rows} />
+        <DataTable columns={columns} rows={rows} empty="No one has registered for this activity yet." />
       </Panel>
 
       {preview && <CertificatePreviewModal row={preview} activity={activity} template={template} onClose={() => setPreview(null)} notify={notify} />}

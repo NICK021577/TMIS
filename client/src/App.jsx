@@ -38,9 +38,17 @@ import RegisterAgency  from './components/pages/Super_Admin/RegisterAgency';
 // Not Found
 import NotFound from './components/pages/NotFound/NotFound';
 import { ConfirmProvider } from './components/modals/ConfirmProvider';
+import { DOWNLOAD_FAILED } from './components/modals/DocumentPreviewModal';
+import { useEffect } from 'react';
 
 function AppRoutes() {
   const { toast, notify } = useToast();
+  // a document download that failed anywhere in the console (see downloadDoc) shows as a toast
+  useEffect(() => {
+    const show = (e) => notify(e.detail);
+    window.addEventListener(DOWNLOAD_FAILED, show);
+    return () => window.removeEventListener(DOWNLOAD_FAILED, show);
+  }, [notify]);
 
   return (
     <StoreProvider notify={notify}>

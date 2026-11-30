@@ -1,7 +1,7 @@
 import { useConfirm } from '../../modals/confirmContext';
 import { useMemo, useState } from 'react';
 import { PageWrapper, PageHeader } from '../../layout/PageWrapper';
-import { Avatar, Badge, Button, Callout, Cell, DataTable, Drawer, Icon, KeyValue, Metric, Panel, SearchInput, Select, Tabs } from '../../ui';
+import { ActionIcon, Avatar, Badge, Button, Callout, Cell, DataTable, Drawer, Icon, KeyValue, Metric, Panel, SearchInput, Select, Tabs } from '../../ui';
 import { usePlatform } from '../../../hooks/usePlatform';
 import { ROLES } from '../../../data/platformData';
 
@@ -182,7 +182,7 @@ function Accounts({ kind }) {
     },
     { key: 'status', label: 'Status', render: (u) => { const s = statusOf(u, agency); return <Badge value={s} tone={statusTone(s)} />; } },
     { key: 'lastSignIn', label: 'Last sign-in', render: (u) => <span className="whitespace-nowrap text-ink-600">{u.lastSignIn}</span> },
-    { key: 'actions', label: '', render: (u) => <Button size="sm" variant="secondary" onClick={() => setOpenId(u.id)}>Manage</Button> },
+    { key: 'actions', label: 'Actions', render: (u) => <div className="flex justify-start"><ActionIcon icon="settings" label="Manage account" onClick={() => setOpenId(u.id)} /></div> },
   ];
 
   const empty = hidden

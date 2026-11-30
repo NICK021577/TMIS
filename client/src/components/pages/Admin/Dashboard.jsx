@@ -5,8 +5,8 @@ import { BarChart, Badge, Button, Donut, HeroArtAgency, Icon, Legend, MeterRow, 
 import { ActivityPicker, PeriodFilter } from '../../shared/Filters';
 import { useAuth } from '../../../context/AuthContext';
 import { useStore } from '../../../hooks/useStore';
-import { DASHBOARD_STATS, TODAY_ISO, TREND, peso } from '../../../data/mockData';
-import { activityInRange, formatRange, parseRange, useBudgetNumbers } from '../../../lib/budgetModel';
+import { activityInRange, formatRange, parseRange, peso, todayIso, useBudgetNumbers } from '../../../lib/budgetModel';
+import { monthlyTrend, pctText, totalsOf } from '../../../lib/analytics';
 import { downloadCsv } from '../../../lib/download';
 
 /**
@@ -14,12 +14,11 @@ import { downloadCsv } from '../../../lib/download';
  * activities beside budget utilization. The From–To and activity filters change everything below them.
  */
 
-const TREND_DATA = TREND.map((t) => ({ label: t.m, v: Math.round(t.v / 8) }));
 const TREND_SERIES = [{ key: 'v', label: 'Activities', color: 'var(--color-brand-600)' }];
 const SLIDE_MS = 3000;
 const EDGE = 'absolute top-1/2 z-10 grid h-16 w-8 -translate-y-1/2 place-items-center bg-white/75 text-ink-800 shadow-[0_4px_14px_rgba(40,70,160,0.12)] backdrop-blur-md transition-opacity duration-200 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100';
 
-const runsToday = (a) => activityInRange(a, TODAY_ISO, TODAY_ISO);
+const runsToday = (a) => { const today = todayIso(); return activityInRange(a, today, today); };
 
 /**
  * TodayCarousel — every activity running today, one slide each. With two or more it slides sideways by itself every
@@ -43,7 +42,18 @@ function TodayCarousel({ slides }) {
   }, [count, paused]);
 
   const go = (i) => setIndex((i + count) % count);
-  if (!count) return null;
+  if (!count) {
+    return (
+      <Panel className="mb-5 flex flex-wrap items-center gap-4">
+        <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-xl bg-ink-100 text-ink-500"><Icon name="calendar" size={18} /></span>
+        <div className="min-w-0 flex-1">
+          <strong className="block text-sm font-medium text-ink-950">Nothing is happening today, and nothing is scheduled next</strong>
+          <span className="text-xs text-ink-500">Activities show here while they run and before they start.</span>
+        </div>
+        <Button variant="secondary" size="sm" onClick={() => navigate('/calendar')}>View calendar</Button>
+      </Panel>
+    );
+  }
 
   return (
     <section
@@ -57,7 +67,7 @@ function TodayCarousel({ slides }) {
         <div className={`flex ${reduceMotion ? '' : 'transition-transform duration-500 ease-out'}`} style={{ transform: `translateX(-${current * 100}%)` }}>
           {slides.map((a, i) => {
             const { start, end } = parseRange(a.date);
-            const label = runsToday(a) ? 'Happening today' : a.status === 'Ongoing' ? 'Happening now' : 'Next on your schedule';
+            const label = runsToday(a) ? 'Happening today' : a.status === 'Ongoing' ? 'Marked as ongoing' : 'Next on your schedule';
             return (
               <div key={a.id} className="w-full flex-shrink-0" role="group" aria-roledescription="slide" aria-label={`${i + 1} of ${count}`} aria-hidden={i !== current} inert={i !== current}>
                 <div className="flex h-full max-w-[540px] flex-col items-start px-10 py-6 sm:px-12 sm:py-8">
@@ -99,7 +109,9 @@ function TodayCarousel({ slides }) {
 export default function Dashboard({ notify }) {
   const navigate = useNavigate();
   const { role, user } = useAuth();
-  const { activities, items, annual, profile } = useStore();
+  const { activities, items, annual, profile, analytics, reload } = useStore();
+  // The figures change as sessions are held and participants check in, so fetch them fresh on every visit
+  useEffect(() => { reload(); }, [reload]);
   const [period, setPeriod] = useState({ from: '', to: '' });
   const [pick, setPick] = useState('all');
 
@@ -108,8 +120,10 @@ export default function Dashboard({ notify }) {
 
   // Today's activities for the carousel: everything running today, otherwise the next one on the schedule.
   const live = activities.filter((a) => a.status === 'Ongoing' || a.status === 'Upcoming').sort(byDate);
-  const today = activities.filter((a) => a.status !== 'Completed' && a.status !== 'Draft' && (runsToday(a) || a.status === 'Ongoing')).sort(byDate);
-  const slides = today.length ? today : live.slice(0, 1);
+  // The banner: what is on today (or set to Ongoing by hand); otherwise the next activity that has not started yet
+  const today = activities.filter((a) => a.status === 'Ongoing').sort(byDate);
+  const nextUp = live.filter((a) => a.status === 'Upcoming' && parseRange(a.date).start >= todayIso());
+  const slides = today.length ? today : nextUp.slice(0, 1);
 
   // From–To and activity filters
   const filtering = !!(period.from || period.to || pick !== 'all');
@@ -124,12 +138,15 @@ export default function Dashboard({ notify }) {
   const scope = filtering ? inScope : activities;
   const countOf = (status) => scope.filter((a) => a.status === status).length;
   const { all, completed, ongoing, upcoming } = { all: scope.length, completed: countOf('Completed'), ongoing: countOf('Ongoing'), upcoming: countOf('Upcoming') };
-  // Attendance and reentry-plan rates still come from the demo figures until attendance is stored
+  // Attendance, reentry plans and feedback come from the activities' own records
+  const totals = totalsOf(scope, analytics);
   const stats = [
     { label: 'Total activities', value: String(scope.length), change: `${completed + ongoing} conducted or running`, icon: 'clock' },
-    { label: 'Total participants', value: String(scope.reduce((s, a) => s + a.participants, 0)), change: 'Registered in these activities', icon: 'users' },
-    DASHBOARD_STATS[2], DASHBOARD_STATS[3],
+    { label: 'Total participants', value: String(totals.participants), change: `${totals.registered} registrations in these activities`, icon: 'users' },
+    { label: 'Average attendance', value: pctText(totals.attendanceRate), change: totals.sessionsHeld ? `Over ${totals.sessionsHeld} sessions held` : 'No sessions held yet', icon: 'scan' },
+    { label: 'Reentry plans', value: pctText(totals.reentryRate), change: `${totals.reentrySubmitted} plan${totals.reentrySubmitted === 1 ? '' : 's'} submitted`, icon: 'file' },
   ];
+  const trend = monthlyTrend(scope);
 
   const status = [
     { label: 'Completed', value: completed, color: '#34d399' },
@@ -167,7 +184,7 @@ export default function Dashboard({ notify }) {
         <PeriodFilter from={period.from} to={period.to} onChange={setPeriod} />
         <ActivityPicker activities={activities} value={pick} onChange={setPick} />
         <span className="text-xs text-ink-500 sm:ml-auto">
-          {filtering ? `${inScope.length} ${inScope.length === 1 ? 'activity' : 'activities'} match` : 'Showing the whole year'}
+          {filtering ? `${inScope.length} ${inScope.length === 1 ? 'activity' : 'activities'} match` : 'Showing all activities'}
         </span>
         {filtering && <Button variant="ghost" size="sm" onClick={() => { setPeriod({ from: '', to: '' }); setPick('all'); }}>Reset</Button>}
       </Panel>
@@ -180,11 +197,11 @@ export default function Dashboard({ notify }) {
       {/* 2 · Performance */}
       <div className="mt-6 grid grid-cols-1 gap-4 xl:grid-cols-[1.6fr_1fr]">
         <Panel>
-          <PanelTitle title="Performance" subtitle="Activities conducted over the last six months" />
-          <BarChart data={TREND_DATA} series={TREND_SERIES} height={230} showValues highlightLast />
+          <PanelTitle title="Performance" subtitle="Activities starting in each of the last six months" />
+          <BarChart data={trend} series={TREND_SERIES} height={230} showValues highlightLast />
         </Panel>
         <Panel>
-          <PanelTitle title="Implementation status" subtitle={filtering ? `${all} ${all === 1 ? 'activity' : 'activities'} in this selection` : `${all} activities this year`} />
+          <PanelTitle title="Implementation status" subtitle={filtering ? `${all} ${all === 1 ? 'activity' : 'activities'} in this selection` : `${all} activities in total`} />
           <div className="flex flex-col items-center gap-5 2xl:flex-row">
             <Donut data={status} size={170} thickness={24} label={`${completed} completed, ${ongoing} ongoing, ${upcoming} upcoming`}>
               <strong className="text-[26px] font-medium leading-none tracking-[-0.8px] text-ink-950">{all}</strong>
@@ -193,9 +210,9 @@ export default function Dashboard({ notify }) {
             <div className="w-full min-w-0 flex-1"><Legend data={status} /></div>
           </div>
           <div className="mt-5 space-y-3.5 border-t border-[var(--glass-divider)] pt-5">
-            <MeterRow label="Feedback completion" value={84} tone="ok" labelWidth={140} />
-            <MeterRow label="Reentry plans" value={76} labelWidth={140} />
-            <MeterRow label="Average attendance" value={89} tone="ok" labelWidth={140} />
+            <MeterRow label="Feedback completion" value={Math.round((totals.feedbackRate ?? 0) * 100)} display={pctText(totals.feedbackRate)} tone="ok" labelWidth={140} />
+            <MeterRow label="Reentry plans" value={Math.round((totals.reentryRate ?? 0) * 100)} display={pctText(totals.reentryRate)} labelWidth={140} />
+            <MeterRow label="Average attendance" value={Math.round((totals.attendanceRate ?? 0) * 100)} display={pctText(totals.attendanceRate)} tone="ok" labelWidth={140} />
           </div>
         </Panel>
       </div>

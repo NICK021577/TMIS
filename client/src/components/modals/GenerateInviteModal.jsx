@@ -2,14 +2,16 @@ import { useState } from 'react';
 import { Button, Field, Modal, inputCls } from '../ui';
 import { useStore } from '../../hooks/useStore';
 import { copyText } from '../../lib/download';
+import { todayIso } from '../../lib/budgetModel';
 
 /** GenerateInviteModal — create an invitation code participants enter in the mobile app. */
 export default function GenerateInviteModal({ onClose, notify }) {
-  const { categories, invites, setInvites } = useStore();
+  const { categories, invites, setInvites, profile } = useStore();
   const [cat, setCat] = useState('No preset');
-  const [exp, setExp] = useState('2025-12-31');
+  // expires 30 days from today by default
+  const [exp, setExp] = useState(() => { const d = new Date(`${todayIso()}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 30); return d.toISOString().slice(0, 10); });
   const [limit, setLimit] = useState(100);
-  const [code] = useState(() => `PRRI-${Math.random().toString(36).slice(2, 6).toUpperCase()}`);
+  const [code] = useState(() => `${profile.shortName || 'INVITE'}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`);
   const ok = exp && Number(limit) >= 1;
 
   const create = async () => {

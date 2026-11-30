@@ -1,6 +1,8 @@
 /**
  * Feedback numbers for sessions and the whole activity.
- * `fb` is one entry of SESSION_FEEDBACK: { eligible, dist: [5★, 4★, 3★, 2★, 1★], criteria, recommend }.
+ * `fb` is the server's summary of one session (workspace feedback.stats[sessionId]):
+ *   { eligible, dist: [5★, 4★, 3★, 2★, 1★], criteria: { content?, speaker?, venue? }, recommend: % or null }
+ * A form only measures the criteria it has questions for, so any criterion (and recommend) can be missing.
  */
 
 /** Below this many responses a breakdown could point at one person, so it is not shown. */
@@ -32,24 +34,31 @@ export function distributionOf(fbs) {
   return out;
 }
 
-export function criteriaOf(fbs) {
-  const list = fbs.filter(Boolean);
-  const n = list.reduce((s, f) => s + responsesOf(f), 0);
-  if (!n) return null;
-  const avg = (k) => list.reduce((s, f) => s + f.criteria[k] * responsesOf(f), 0) / n;
-  return { content: avg('content'), speaker: avg('speaker'), venue: avg('venue') };
+/** Weighted average of one field over the sessions that have it. */
+function weighted(list, pick) {
+  const rows = list.filter((f) => pick(f) != null);
+  const n = rows.reduce((s, f) => s + responsesOf(f), 0);
+  return n ? rows.reduce((s, f) => s + pick(f) * responsesOf(f), 0) / n : null;
 }
 
-export function recommendOf(fbs) {
+/** Average of each criterion the forms measured, or null when none was measured. */
+export function criteriaOf(fbs) {
   const list = fbs.filter(Boolean);
-  const n = list.reduce((s, f) => s + responsesOf(f), 0);
-  return n ? list.reduce((s, f) => s + f.recommend * responsesOf(f), 0) / n : null;
+  const out = {};
+  for (const k of Object.keys(CRITERIA_LABELS)) {
+    const v = weighted(list, (f) => f.criteria?.[k]);
+    if (v != null) out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
 }
+
+export const recommendOf = (fbs) => weighted(fbs.filter(Boolean), (f) => f.recommend);
 
 export const CRITERIA_LABELS = { content: 'Relevance of content', speaker: 'Speaker clarity', venue: 'Venue and logistics' };
 
-/** The strongest and weakest criterion of a session, for the "what stands out" notes. */
+/** The strongest and weakest criterion of a session, for the "what stands out" notes (null with fewer than two). */
 export function standouts(fb) {
-  const entries = Object.entries(fb.criteria).sort((a, b) => b[1] - a[1]);
+  const entries = Object.entries(fb.criteria ?? {}).sort((a, b) => b[1] - a[1]);
+  if (entries.length < 2) return null;
   return { best: entries[0], worst: entries[entries.length - 1] };
 }

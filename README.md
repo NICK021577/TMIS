@@ -11,7 +11,9 @@ Training and Extension Management Information System. A React web console (`clie
 - **Database.** The API uses Supabase Postgres (53+ tables). Tables are created by the server itself from the models in `server/components/models/`; there is no SQL file to run.
 - **Register your agency works.** The public form saves the application and its documents; the Super Admin reviews it, and approving creates the agency and its first Agency Administrator.
 - **Super Admin console is live:** applications, agencies, accounts, audit log and global settings.
-- **Agency console is mostly live:** settings (profile, branding, categories, partners, funding sources, users, roles), activities, calendar, budget, participants and notifications. See "What is real and what is sample data".
+- **Agency console is live:** settings, activities (and everything inside one: sessions, staffing, attendance, documents, feedback, outputs, reentry plans, certificates, reports), calendar, budget (with receipts), participants, messaging, dashboard, reports and notifications. See "What is real and what is sample data".
+- **Activity status follows the dates** (Upcoming, Ongoing, Completed) and can be set by hand from the Activities list.
+- **Before real use**, read "Production readiness": several services (email, file storage) still have to be connected and some settings changed.
 - **Sessions.** Sign-in opens a session that lasts 24 hours; Sign out ends it on the server. The mobile app gets a refresh token.
 - **Seed data.** `npm run db:seed` loads the former dummy data (PRRI, DA-BAR, CATC, activities, budget, participants, applications).
 
@@ -43,13 +45,19 @@ git pull
 ```
 PORT=8000
 NODE_ENV=development
-DATABASE_URL=postgresql://postgres:<database password>@db.oxbrsxirkmhwpooilnll.supabase.co:5432/postgres
+DATABASE_URL=postgresql://postgres.oxbrsxirkmhwpooilnll:<database password>@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres
+DATABASE_HOST=aws-0-ap-northeast-1.pooler.supabase.com
+DATABASE_PORT=5432
+DATABASE_NAME=postgres
+DATABASE_USER=postgres.oxbrsxirkmhwpooilnll
 JWT_SECRET=<any long random string>
 SALT=10
 ALLOWED_ORIGINS=http://localhost:5173
 ```
 
-- `DATABASE_URL`: special characters in the password (`@ : / # ? %`) must be percent-encoded, for example `@` becomes `%40`.
+- `DATABASE_URL`: use the **Session pooler** string from Supabase (Project → Connect), exactly as above: host `aws-0-ap-northeast-1.pooler.supabase.com`, user `postgres.oxbrsxirkmhwpooilnll`. The direct host `db.oxbrsxirkmhwpooilnll.supabase.co` only works on IPv6 networks and fails on most others with `getaddrinfo ENOTFOUND`.
+- `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER` are optional. When set, they replace that part of `DATABASE_URL`. The password always comes from `DATABASE_URL`.
+- Special characters in the password (`@ : / # ? %`) must be percent-encoded, for example `@` becomes `%40`.
 - Keep `PORT=8000`: the console forwards `/api` to port 8000 (`client/vite.config.js`).
 - To make a `JWT_SECRET`:
 
@@ -115,13 +123,14 @@ To add more people, sign in as the Agency Administrator → **Agency settings �
 | Agency users, roles, default menus, per-person menus | Database |
 | Agency settings: profile, branding (logo, cover, colors), participant categories, partners, funding sources | Database |
 | Activities list, create activity, activity overview (details, objectives, outcomes, partners) | Database |
-| Calendar plans and publishing, budget lines, actual costs, annual budget | Database |
+| Activity status | **Automatic** by default: Upcoming before the start date, Ongoing during the dates, Completed after (Philippine time). Agency Administrators and Committee Members change it from the **Actions** column of the Activities list: mark as ongoing, mark as completed, back to automatic, cancel, restore, schedule a draft. "Set by hand" shows under a status someone changed |
+| Calendar plans and publishing, budget lines, actual costs (receipt file and remarks), annual budget | Database. Receipts are also listed in the activity's Documents |
 | Participants registry, invitations, invite codes, notifications | Database |
-| Inside an activity: sessions, staffing, documents, resources, attendance, feedback, report, certificates, reentry plans, outputs | **Sample data.** The same demo content shows for every activity and changes are lost on reload |
-| Messaging, Reports page, Dashboard attendance and reentry cards and trend chart | **Sample data** |
-| AI report | Template text only. No AI service connected yet |
+| Inside an activity: days, sessions and materials, staffing, resources, documents and program flow file, attendance (check-ins, paper sheets, recording by staff), feedback forms and results, outputs, reentry plans, certificates (rules, release, uploaded files), report versions | Database, per activity. Files are stored in `server/uploads/` |
+| Messaging (groups, direct messages, moderation), Reports page, Dashboard cards and trend chart, follower count | Database |
+| AI report | Template text from the activity's real numbers. No AI service connected yet |
 
-So if something you add "disappears" after a refresh, check the table: it is expected for the sample-data areas, not a bug.
+The seed fills activity "Rubber Production and Tapping Technology" (June 17–19, 2025) with sessions, staffing, attendance, feedback, reentry plans, outputs and two message groups, so every tab has something to show. Its document, output and plan files are not on disk, and neither are the seeded application documents in Super Admin → Applications: opening one shows a "This file is not available" page. Run `npm run db:seed` once after pulling to add it (it skips the activity if it already has sessions).
 
 ---
 
@@ -145,24 +154,81 @@ Every sign-in opens a session (`user_session` table). Tokens carry the session, 
 
 ---
 
-## Not yet implemented
+## Production readiness
+
+The system runs well for development and demos, but it is **not ready for real users yet**. This section lists everything that still has to be connected, configured or fixed before going live. Work through **1. Blockers** first: each one is a security or data-loss risk.
+
+Status labels used below:
+- **Missing**: no code yet; it has to be built.
+- **Partly built**: the screens or tables exist, but the part that does the work is not connected.
+- **Config only**: the code is ready; it needs the right setting on the production server.
+
+### 1. Blockers (must be done before real use)
+
+| # | Item | Status | What is true today | What to do |
+|---|---|---|---|---|
+| 1 | Generic resource endpoints | Missing | `/api/activities`, `/api/budget-items`, `/api/users` and the other standard endpoints (see `server/README.md`) only check that someone is signed in. Any signed-in person, including a participant, can read and change **every agency's** records through them. The console does not use them. | Remove them from `server.js`, or restrict them to the Super Admin. The console only needs `/api/users`, `/api/public`, `/api/workspace`, `/api/agency` and `/api/platform`. |
+| 2 | Allowed origins (CORS) | Config only | When `ALLOWED_ORIGINS` is empty, the API accepts signed-in requests from **any website**. | Set `ALLOWED_ORIGINS` to the exact console address, for example `https://console.unifyle.ph`. Never leave it empty. |
+| 3 | `NODE_ENV` | Config only | Unless `NODE_ENV=production`, every error answer includes the server's stack trace (file paths, code lines), and cookies are not marked `Secure`. | Set `NODE_ENV=production` on the production server. |
+| 4 | HTTPS | Config only | In production the session cookie is `Secure` and `SameSite=None`, so sign-in only works over HTTPS. | Serve both the console and the API over HTTPS. |
+| 5 | Database connection | Config only | `server/components/config/dbConnect.js` now takes everything from `DATABASE_URL` (the hard-coded pooler host was removed). | Use a **separate Supabase project** for production, never the team's development database, and give its **Session pooler** string as `DATABASE_URL`. |
+| 6 | Development accounts | Config only | The seed creates accounts whose passwords are written in `server/components/scripts/seedData.js` (Super Admin, PRRI staff, sample participants). | Do **not** run `npm run db:seed` on the production database. Create the real Super Admin by hand with a strong password. |
+| 7 | Secrets | Config only | `JWT_SECRET` signs every session. | Use a new random value (at least 48 bytes) for production, different from every development `.env`. Keep it only in the hosting provider's secret settings. |
+| 8 | Sign-in protection | Missing | No limit on wrong passwords and no sign-in lockout. The Global settings "maximum attempts" and "lockout minutes" are saved but not used. | Add rate limiting (for example `express-rate-limit`) on `POST /api/users/login`, `POST /api/users/refresh` and the public Register your agency form, and enforce the lockout setting. |
+| 9 | Security headers | Missing | No security headers are sent. | Add `helmet` in `server.js`. |
+| 10 | File storage | Missing | Uploaded files (application documents, branding, activity documents, materials, receipts, certificates) are saved on the API server's own disk in `server/uploads/`. On most hosts (Render, Railway, containers) that disk is **wiped on every deploy or restart**, and files cannot be shared between two servers. | Connect cloud storage. See **2. Services to connect**. |
+| 11 | Backups | Config only | Database backups depend on the Supabase plan. | Turn on daily backups (point-in-time recovery if possible), back up the file storage too, and test a restore once. |
+
+### 2. Services to connect
+
+These need an outside service and an account with it. Nothing below is wired up yet; the variable names are **proposals** (the code does not read them yet) so the team uses the same names when building them.
+
+| Service | Status | Needed for | What exists today | Proposed setup |
+|---|---|---|---|---|
+| **Email** | Missing | Approval and rejection of agency applications, "request info", staff invitations with their temporary password, forgot password links, password resets, reentry and certificate reminders | No email library is installed. The console shows temporary passwords and messages on screen instead. The email templates in Super Admin → Global settings are saved but never sent. | A transactional provider (Resend, SendGrid, Mailgun, Amazon SES, or SMTP through Google Workspace). Add `utils/mailer.js` that fills the saved templates and sends them. Variables: `MAIL_PROVIDER`, `MAIL_API_KEY` (or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`), `MAIL_FROM` (e.g. `UniFyle <no-reply@unifyle.ph>`). Set up SPF, DKIM and DMARC on the sending domain so mail does not land in spam. |
+| **File storage** | Missing | Every uploaded file (see Blocker 10) | `server/components/utils/files.js` saves, reads and deletes files on local disk (`saveUpload`, `sendUpload`, `removeUpload`). Every upload goes through these three functions. | Supabase Storage (same provider as the database) or Amazon S3 / Cloudflare R2. Rewrite only those three functions. The database already stores a `file_ref` per file, so nothing else changes. Keep the bucket **private**; the API checks agency access and streams the file (or hands out short-lived signed links). Variables: `STORAGE_PROVIDER`, `STORAGE_BUCKET`, `STORAGE_URL`, `STORAGE_KEY`, `STORAGE_SECRET`. Move existing files from `server/uploads/` once. |
+| **Virus scanning** (recommended) | Missing | Files uploaded by the public form and by participants | Only the file type (extension) and size are checked. | Scan uploads before storing them (e.g. ClamAV, or the storage provider's scanning). |
+| **AI report drafting** | Partly built | The activity Report tab | Drafts are written from fixed templates filled with the activity's real totals (`client/src/lib/reportDraft.js`, `draftSections`). Only totals are used, never names. | Call an AI provider **from the server** (never put the key in the browser) with the same totals, and return the same section shape. Variables: `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`. |
+| **QR codes** | Partly built | Attendance check-in | Each session has a real token and short code. The picture shown in "Show QR code" is a stand-in, not a scannable code. | Add a QR library in the console (e.g. `qrcode`) to draw the session token, and the mobile check-in endpoint (see Mobile app below). |
+| **Error monitoring and logs** (recommended) | Missing | Knowing when something breaks | Errors are only printed to the server console. | Sentry (or the host's log service) for the API and the console. Variable: `SENTRY_DSN`. |
+| **Live messaging** (optional) | Partly built | Instant messages | Messaging refreshes every 5–15 seconds while the page is open. | Supabase Realtime or WebSockets, if instant delivery is needed. |
+
+### 3. Environment settings for production
+
+**Server** (set in the hosting provider, not in a committed file):
+
+| Variable | Production value |
+|---|---|
+| `NODE_ENV` | `production` |
+| `PORT` | The port the host gives (often set automatically) |
+| `DATABASE_URL` | Connection string of the **production** Supabase project (pooler, port 6543, or direct 5432). See Blocker 5. |
+| `JWT_SECRET` | New random value, at least 48 bytes |
+| `SALT` | `12` (stronger password hashing; 10 is the development default) |
+| `ALLOWED_ORIGINS` | The console's HTTPS address, exactly (comma-separated if more than one) |
+| Email, storage, AI, monitoring | The variables proposed in section 2, once those are built |
+
+**Console** (`client/.env.production`, read when building):
+
+| Variable | Production value |
+|---|---|
+| `VITE_API_URL` | The API's address ending in `/api`, e.g. `https://api.unifyle.ph/api`. Or leave it out and serve the API under the console's own domain at `/api` (reverse proxy). That is **recommended**: some browsers block sign-in cookies between two different domains. |
+
+The Vite `/api` proxy in `client/vite.config.js` only works with `npm run dev`. A production build needs `VITE_API_URL` or a reverse proxy.
+
+**Global settings** (Super Admin → Global settings, after the first sign-in): review the email templates, the security values (password length, sign-in attempts, lockout) and the certificate defaults. Note that the security values, 2FA and certificate defaults are **saved but not enforced yet** (section 4).
+
+### 4. Features still to build
 
 **Agency console**
 
-- Activity workspace tabs: sessions and QR attendance, staffing per day, documents (upload and storage), resources, attendance sheets, feedback forms, responses and summaries, after-activity report and its versions, outputs and outcome tracking, reentry plans, certificate eligibility and release.
-- Messaging: groups, members and messages.
-- Reports page figures, and the Dashboard's average attendance, reentry-plan rate and trend chart.
-- The agency's subscriber (follower) count on the About and public pages.
 - Create activity, "Required documents" step: the files are checked but not uploaded.
-- Activity program flow file: only its name and size are saved, not the file.
 - Deleting an activity, and editing a budget line after it is added (lines can be added, deleted and given an actual cost).
-- Receipt and remarks of an actual cost are not saved.
-- Several screens use a fixed "today" of June 18, 2025 (`TODAY_ISO` in `client/src/data/mockData.js`).
+- Outcome tracking (progress against the expected outcomes) has no screen.
+- Agency Administrators cannot see their own agency's audit log (only the Super Admin sees the audit log). Several changes are not logged yet: sessions, staffing, resources, feedback forms, certificate settings, messaging, categories, partners, funding sources, budget lines.
 
 **Platform (Super Admin)**
 
-- Sending email. Approval, rejection, "needs info", invitations and password resets show a temporary password or a message on screen instead; the email templates in Global settings are saved but not used.
-- Security settings (password length, 2FA, sign-in lockout, session length) are saved but not enforced. There is no sign-in lockout yet.
+- Security settings (minimum password length, 2FA, sign-in lockout, session length) are saved but not enforced. Sessions always last 24 hours.
 - Certificate defaults are saved but not applied to new activities.
 - Applicants cannot answer "Request info" (re-upload documents); they have to apply again.
 - An agency created directly has no Agency Administrator, and there is no screen to assign one yet.
@@ -171,15 +237,23 @@ Every sign-in opens a session (`user_session` table). Tokens carry the session, 
 
 **Accounts and mobile app**
 
-- Forgot password: the dialog only shows a confirmation; no reset link is sent.
-- Participants invited from the console get a placeholder account; finishing the profile, redeeming invite codes, and joining activities happen in the mobile app, which has no dedicated endpoints yet (QR attendance, feedback, reentry plans, outputs).
+- Forgot password: the dialog only shows a confirmation; no reset link is sent (needs Email).
+- The mobile app has no endpoints yet for participants: finishing their profile, redeeming invite codes, joining activities, QR check-in, answering feedback forms, submitting reentry plans and outputs, and downloading certificates. The tables exist, and the console already shows these records as soon as they are written.
 
-**Security and operations**
+**Quality**
 
-- The generic resource endpoints (`/api/activities`, `/api/budget-items`, ...) only check that someone is signed in, not which agency the record belongs to. The console uses the agency-scoped `/api/workspace`, `/api/agency` and `/api/platform` instead; the generic ones should be limited before real use.
-- No rate limiting on sign-in or on the public Register your agency form.
-- Uploaded files are kept on the server's disk (`server/uploads/`), not in cloud storage, so they stay on the machine running the API.
-- No automated tests.
+- No automated tests. Before going live, add at least API tests for sign-in, agency access (one agency must never see another's data) and the activity workspace writes.
+
+### 5. Go-live checklist
+
+1. Fix Blockers 1, 5, 8 and 9 in code, and connect file storage (Blocker 10).
+2. Connect email, then turn on the emails for applications, invitations and password resets.
+3. Create a **new** Supabase project for production, turn on backups, and run `cd server && npm run db:schema` against it (**not** `db:seed` or `db:setup`).
+4. Set the production environment variables (section 3). Check `NODE_ENV=production` and `ALLOWED_ORIGINS`.
+5. Deploy the API and the console over HTTPS. Build the console with `cd client && npm run build` (output in `client/build/`).
+6. Create the real Super Admin account, sign in, and review Global settings.
+7. Test with a real agency: register it, approve it, sign in as its administrator, create an activity, upload a document, record an expense with a receipt, then **restart the API** and check the files still open.
+8. Check the API refuses a request from an address not in `ALLOWED_ORIGINS`, and that an error answer has no `stack`.
 
 ---
 
@@ -194,7 +268,7 @@ client/                          React 19 + Vite + Tailwind v4
                                  PlatformProvider (Super Admin data)
   src/lib/api.js                 the one function that calls the server
   src/lib/menus.js               the menu list
-  src/data/                      former dummy data; only the parts still marked "Sample data" use it
+  src/data/platformData.js       Super Admin defaults (email templates to reset to, role names); no sample data is shown
 
 server/                          Node + Express 5 + Supabase Postgres
   server.js                      app entry, mounts every router
@@ -246,7 +320,8 @@ The three APIs the console uses are `server/components/controller/workspaceContr
 |---|---|
 | "Cannot reach the server" on the login page | The API is not running. Run `npm run dev` in `server/` |
 | API says `JWT_SECRET is missing` | Create `server/.env` from `.env.example` and set `JWT_SECRET` |
-| `password authentication failed` / `ECONNREFUSED` / `ENOTFOUND` | Check `DATABASE_URL` in `server/.env`: the password, and percent-encoding of special characters. Check your internet connection |
+| `getaddrinfo ENOTFOUND db.….supabase.co` | `DATABASE_URL` uses the direct host. Switch to the Session pooler string (see First-time setup, step 2) |
+| `password authentication failed` / `ECONNREFUSED` | Check `DATABASE_URL` in `server/.env`: the password, the user `postgres.<project ref>`, and percent-encoding of special characters. Check your internet connection |
 | "Cannot reach the server" although the API is running | `PORT` in `server/.env` must be `8000`, the port the console forwards to |
 | `EADDRINUSE` on port 8000 or 5173 | Something is already running there (often your own earlier terminal). Close it. Vite moves to the next free port by itself |
 | `Could not create table` or a column is missing | Restart the server, or run `cd server && npm run db:schema` |

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageWrapper, PageHeader } from '../../layout/PageWrapper';
-import { Badge, Button, Cell, DataTable, Icon, Metric, Modal, Panel, ProgressBar, SearchInput, Select, Tabs } from '../../ui';
+import { ActionIcon, Badge, Button, Cell, DataTable, Icon, Metric, Modal, Panel, ProgressBar, SearchInput, Select, Tabs } from '../../ui';
+import { useConfirm } from '../../modals/confirmContext';
 import CreateWizard from '../../activity/CreateWizard';
 import { useAuth } from '../../../context/AuthContext';
 import { useStore } from '../../../hooks/useStore';
@@ -11,7 +12,8 @@ export default function Activities() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { role } = useAuth();
-  const { activities, plans, removePlan } = useStore();
+  const { activities, plans, removePlan, setActivityStatus, activityTypes, notify } = useStore();
+  const confirm = useConfirm();
   const isAdmin = role === 'Agency Administrator' || role === 'Super Admin';
 
   const [query, setQuery] = useState('');
@@ -44,10 +46,62 @@ export default function Activities() {
   };
   const open = (a) => (a.isPlan ? completePlan(a) : navigate(`/activities/${a.id}`));
 
+  // Status: Automatic follows the dates; Ongoing / Completed can be set by hand, and switched back to Automatic
+  const canSetStatus = isAdmin || role === 'Committee Member';
+  const changeStatus = async (a, value, done) => {
+    if (value === 'Cancelled' && !(await confirm({ tone: 'danger', title: `Cancel “${a.title}”?`, message: 'It stops showing as upcoming or ongoing. You can restore it later.', confirmLabel: 'Cancel activity', cancelLabel: 'Keep it' }))) return;
+    if (await setActivityStatus(a.id, value)) notify?.(done);
+  };
+  const discardPlan = async (a) => {
+    if (await confirm({ tone: 'danger', title: `Remove “${a.title}”?`, message: 'The planned event is removed from the calendar.', confirmLabel: 'Remove' })) {
+      removePlan(a.planId);
+      notify?.('Planned event removed');
+    }
+  };
+
+  /** Icon actions of one row; each shows its name on hover. */
+  const actions = (a) => {
+    if (a.isPlan) {
+      return (
+        <>
+          <ActionIcon icon="edit" tone="brand" label="Complete the activity form" onClick={() => completePlan(a)} />
+          {isAdmin && <ActionIcon icon="trash" tone="danger" label="Remove planned event" onClick={() => discardPlan(a)} />}
+        </>
+      );
+    }
+    const manual = a.statusMode === 'manual';
+    const running = ['Upcoming', 'Ongoing', 'Completed'].includes(a.status);
+    return (
+      <>
+        <ActionIcon icon="eye" label="Open activity" onClick={() => open(a)} />
+        {canSetStatus && running && (
+          <>
+            {a.status !== 'Ongoing' && <ActionIcon icon="clock" tone="brand" label="Mark as ongoing" onClick={() => changeStatus(a, 'Ongoing', `${a.title} marked as ongoing`)} />}
+            {a.status !== 'Completed' && <ActionIcon icon="check" tone="ok" label="Mark as completed" onClick={() => changeStatus(a, 'Completed', `${a.title} marked as completed`)} />}
+            {manual && <ActionIcon icon="refresh" label="Follow the dates again (automatic)" onClick={() => changeStatus(a, 'Automatic', 'Status now follows the dates')} />}
+            <ActionIcon icon="close" tone="danger" label="Cancel activity" onClick={() => changeStatus(a, 'Cancelled', `${a.title} cancelled`)} />
+          </>
+        )}
+        {canSetStatus && a.status === 'Draft' && <ActionIcon icon="send" tone="brand" label="Schedule (status follows the dates)" onClick={() => changeStatus(a, 'Automatic', `${a.title} scheduled`)} />}
+        {canSetStatus && a.status === 'Cancelled' && <ActionIcon icon="restore" label="Restore (status follows the dates)" onClick={() => changeStatus(a, 'Automatic', `${a.title} restored`)} />}
+      </>
+    );
+  };
+
   const columns = [
     { key: 'title', label: 'Activity', render: (a) => <Cell title={a.title} sub={a.isPlan ? `${a.type} · From the calendar` : a.type} /> },
     { key: 'date', label: 'Schedule', render: (a) => <span className="whitespace-nowrap text-ink-600">{a.date}</span> },
-    { key: 'status', label: 'Status', render: (a) => <Badge value={a.status} /> },
+    {
+      key: 'status', label: 'Status',
+      render: (a) => (
+        <div>
+          <Badge value={a.status} />
+          {!a.isPlan && a.statusMode === 'manual' && ['Upcoming', 'Ongoing', 'Completed'].includes(a.status) && (
+            <small className="mt-0.5 block whitespace-nowrap pl-3.5 text-[11px] text-ink-400">Set by hand</small>
+          )}
+        </div>
+      ),
+    },
     {
       key: 'participants', label: 'Participants',
       render: (a) => a.isPlan ? <span className="text-ink-400">—</span> : (
@@ -58,7 +112,7 @@ export default function Activities() {
       ),
     },
     { key: 'venue', label: 'Venue', render: (a) => <span className="text-ink-600">{a.venue}</span> },
-    { key: 'more', label: '', render: (a) => <Button variant={a.isPlan ? 'primary' : 'secondary'} size="sm" onClick={(e) => { e.stopPropagation(); open(a); }}>{a.isPlan ? 'Complete form' : 'Open'}</Button> },
+    { key: 'actions', label: 'Actions', render: (a) => <div className="flex justify-start gap-0.5">{actions(a)}</div> },
   ];
 
   return (
@@ -74,17 +128,14 @@ export default function Activities() {
         <Metric label="Completed" value={activities.filter((a) => a.status === 'Completed').length} />
       </div>
 
-      <Tabs tabs={['All', 'Upcoming', 'Ongoing', 'Completed', 'Draft']} value={tab} onChange={setTab} />
+      <Tabs tabs={['All', 'Upcoming', 'Ongoing', 'Completed', 'Draft', 'Cancelled']} value={tab} onChange={setTab} />
 
       <Panel pad={false} className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 p-4">
           <SearchInput value={query} onChange={setQuery} placeholder="Search activities…" className="w-full sm:w-72" />
           <Select value={type} onChange={(e) => setType(e.target.value)} aria-label="Category" className="sm:ml-auto">
             <option>All categories</option>
-            <option>Skills Training</option>
-            <option>Extension Activity</option>
-            <option>Seminar</option>
-            <option>Workshop</option>
+            {activityTypes.map((t) => <option key={t}>{t}</option>)}
           </Select>
         </div>
         <DataTable columns={columns} rows={rows} onRowClick={open} empty="Try a different search term or status." />

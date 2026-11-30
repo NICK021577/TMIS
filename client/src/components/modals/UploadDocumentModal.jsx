@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Button, Field, Icon, Modal, inputCls } from '../ui';
 
-const TYPES = ['Signed attendance sheet', 'Memo', 'Agreement', 'Certificate', 'Receipt', 'Report', 'Other'];
+const TYPES = ['Signed attendance sheet', 'Memo', 'Agreement', 'Certificate', 'Program flow', 'Receipt', 'Report', 'Other'];
 const MAX_MB = 10;
 const size = (b) => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
 
@@ -31,7 +31,7 @@ export default function UploadDocumentModal({ onSave, onClose }) {
           <div className="flex gap-2">
             <Button variant="secondary" onClick={onClose}>Cancel</Button>
             <Button disabled={!file} icon="upload" onClick={() => {
-              onSave({ id: Date.now(), file: file.name, type, uploaded: 'Jun 18, 2025', size: size(file.size), mime: file.type, url: URL.createObjectURL(file) });
+              onSave({ type, file });
               onClose();
             }}>Upload</Button>
           </div>

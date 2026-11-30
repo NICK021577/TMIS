@@ -4,9 +4,7 @@ import { useStore } from '../../hooks/useStore';
 import { useAuth } from '../../context/AuthContext';
 import { useAccess } from './editContext';
 import { sessionOrder } from '../../lib/sessions';
-import { buildResponses } from '../../lib/feedbackResponses';
 import { MIN_RESPONSES } from '../../lib/feedbackStats';
-import { SESSION_FEEDBACK } from '../../data/workspaceData';
 import { AGREE, EMOJI, EMOJI_WORDS, isFivePoint, npsOf } from '../../lib/feedbackTypes';
 import { downloadCsv } from '../../lib/download';
 
@@ -98,16 +96,17 @@ const SessionTag = ({ s }) => (
 );
 
 export default function FeedbackResponses({ notify }) {
-  const { sessions, staffDays, feedbackForms } = useStore();
+  const { sessions, staffDays, ws } = useStore();
   const { user } = useAuth();
   const access = useAccess();
 
   const ordered = useMemo(() => [...sessions].sort(sessionOrder), [sessions]);
-  const all = useMemo(() => buildResponses(sessions), [sessions]);
+  // every answer from the mobile app, one row per participant per session (anonymous)
+  const all = ws.feedback.responses;
   const byId = (id) => sessions.find((s) => s.id === id);
 
   const myName = staffDays.flatMap((d) => d.staff).find((x) => x.email && x.email === user?.email)?.name ?? null;
-  const mineIds = new Set(ordered.filter((s) => myName && s.speaker === myName).map((s) => s.id));
+  const mineIds = new Set(ordered.filter((s) => (s.speakerUserId != null && s.speakerUserId === user?.id) || (myName && s.speaker === myName)).map((s) => s.id));
   const limited = access.label === 'Resource person';
   const allowed = limited ? ordered.filter((s) => mineIds.has(s.id)) : ordered;
 
@@ -119,7 +118,8 @@ export default function FeedbackResponses({ notify }) {
   const [open, setOpen] = useState(null);             // response shown in the window
   const [expanded, setExpanded] = useState(() => new Set());
 
-  const formOf = (d) => feedbackForms.find((f) => f.day === d)?.questions ?? [];
+  // the questions asked on a day, including ones later removed from the form (their answers are kept)
+  const formOf = (d) => ws.feedback.questions.filter((q) => q.day === d);
   const overallOf = (r) => { const q = formOf(r.day).find((x) => isFivePoint(x.type)); return q ? r.answers[q.id] : undefined; };
   const perSession = (id) => all.filter((r) => r.sessionId === id).length;
 
@@ -223,7 +223,7 @@ export default function FeedbackResponses({ notify }) {
               <tbody>
                 {groups.map(({ s, list }) => {
                   const isOpen = expanded.has(s.id);
-                  const eligible = SESSION_FEEDBACK[s.id]?.eligible;
+                  const eligible = ws.feedback.stats[s.id]?.eligible;
                   return (
                     <Fragment key={s.id}>
                       {/* the session's summary row */}

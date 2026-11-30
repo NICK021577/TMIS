@@ -9,7 +9,8 @@ const {
     User, Agency, AgencyRole, AgencyMembership, AgencyApplication, ApplicationDocument, AuditLog,
     ParticipantProfile, ParticipantCategory, PartnerAgency, FundingSource, ActivityType, BudgetCategory, AnnualBudget,
     CalendarEntry, Activity, ActivityObjective, ActivityOutcome, ActivityPartner, Registration, BudgetItem, ActualCost,
-    Invitation, Notification,
+    Invitation, Notification, Session, Staffing, Resource, Document, DocumentType, Attendance, Feedback, FeedbackQuestion,
+    FeedbackAnswer, ReentryPlan, OutputSubmission, MessageGroup, GroupMember, Message,
 } = require('../models');
 const { applyMigrations } = require('../utils/migrations');
 const { findOrCreate, provisionAgency } = require('../utils/provision');
@@ -208,6 +209,9 @@ async function main() {
         })));
     }
 
+    /* Inside activity 1: sessions, staffing, attendance, feedback, plans, outputs, messages (added once) */
+    await seedWorkspace({ prri, prriAdmin, activity: activities[D.WORKSPACE.activity] });
+
     /* Platform audit log (added once) */
     for (const e of D.AUDIT) {
         if (await AuditLog.exists({ action: e.action, target_label: e.target_label })) continue;
@@ -218,6 +222,130 @@ async function main() {
     }
 
     console.log('Seed finished.');
+}
+
+/** Demo content inside one activity (seedData.js WORKSPACE). Skipped when the activity already has sessions. */
+async function seedWorkspace({ prri, prriAdmin, activity }) {
+    const W = D.WORKSPACE;
+    if (await Session.exists({ activity_id: activity.id })) return;
+    const by = prriAdmin.id;
+    const base = { agency_id: prri.id, created_by: by };
+    const first = activity.start_date instanceof Date ? activity.start_date.toISOString().slice(0, 10) : String(activity.start_date).slice(0, 10);
+    const day = (n) => {
+        const d = new Date(`${first}T00:00:00Z`);
+        d.setUTCDate(d.getUTCDate() + n - 1);
+        return d.toISOString().slice(0, 10);
+    };
+    const when = (n, hm, plusMinutes = 0) => new Date(new Date(`${day(n)}T${hm}:00+08:00`).getTime() + plusMinutes * 60000);
+    const userOf = {};
+    for (const email of new Set([...W.staffing.map((s) => s[1]), ...D.PARTICIPANTS.map((p) => p.email), 'alexis.ramos@prri.gov.ph'])) {
+        userOf[email] = await User.findByEmail(email);
+    }
+    const registered = D.PARTICIPANTS.filter((p) => p.activities.includes(W.activity)).map((p) => p.email);
+
+    const sessions = [];
+    // sessions taught by staff who have an account are linked to it (they see their own feedback)
+    const speakerAccount = (speaker) => (/Castor/.test(speaker) ? userOf['l.castor@prri.gov.ph'] : /Lucero/.test(speaker) ? userOf['a.lucero@prri.gov.ph'] : null);
+    for (const [n, period, start, end, title, speaker, room] of W.sessions) {
+        sessions.push(await Session.create({
+            ...base, activity_id: activity.id, title, session_type: 'session', session_date: day(n), period, start_time: start, end_time: end,
+            room, speaker, resource_person_id: speakerAccount(speaker)?.id ?? null, qr_token: crypto.randomBytes(24).toString('hex'), short_code: crypto.randomBytes(3).toString('hex').toUpperCase(),
+            opens_at: when(n, start, -30), closes_at: when(n, end, 30), feedback_opens_at: when(n, end),
+        }));
+    }
+    const sessionDay = (s) => W.sessions[sessions.indexOf(s)][0];
+    const hm = (t) => String(t).slice(0, 5);
+
+    for (const [n, email, role, duty, status] of W.staffing) {
+        const user = userOf[email];
+        const membership = await AgencyMembership.findOne({ agency_id: prri.id, user_id: user.id });
+        await Staffing.create({ ...base, activity_id: activity.id, user_id: user.id, role_id: membership.role_id, duty_date: day(n), activity_role: role, duty, status });
+    }
+    for (const [type, name, unit, needed, allocated, status] of W.resources) {
+        await Resource.create({ ...base, activity_id: activity.id, resource_type: type, name, unit, qty_needed: needed, qty_allocated: allocated, status });
+    }
+    for (const [file, type, uploaded, kb] of W.documents) {
+        const typeRow = await findOrCreate(DocumentType, { agency_id: prri.id, name: type }, { created_by: by, required_at_creation: false });
+        await Document.create({ agency_id: prri.id, activity_id: activity.id, doc_type_id: typeRow.id, uploaded_by: by, file_name: file, file_ref: `sample/${file}`, size_bytes: kb * 1024, uploaded_at: at(uploaded) });
+    }
+
+    // Attendance: a check-in and a check-out at every session, for everyone who came
+    for (const email of registered) {
+        for (const s of sessions) {
+            const n = sessionDay(s);
+            if ((W.absent[email] ?? []).includes(n)) continue;
+            const jitter = (email.length * 7 + s.id) % 14;
+            for (const [direction, time] of [['in', when(n, hm(s.start_time), -jitter)], ['out', when(n, hm(s.end_time), jitter % 6)]]) {
+                await Attendance.create({
+                    agency_id: prri.id, session_id: s.id, user_id: userOf[email].id, client_id: crypto.randomUUID(), direction, method: 'qr',
+                    device_created_at: time, server_received_at: time, sync_status: 'synced',
+                });
+            }
+        }
+    }
+
+    // The standard feedback form on days 1 and 2, and the answers of those who rated the first three sessions
+    const questions = {};
+    for (const n of W.feedbackDays) {
+        questions[n] = [];
+        for (const [i, q] of W.questions.entries()) {
+            questions[n].push(await FeedbackQuestion.create({
+                ...base, activity_id: activity.id, form_date: day(n), sort_order: i, archived: false, options: q.options ?? null,
+                criterion: q.criterion ?? null, text: q.text, qtype: q.qtype, required: q.required,
+            }));
+        }
+    }
+    await Activity.findByIdAndUpdate(activity.id, { details: { ...(activity.details ?? {}), feedbackForms: W.feedbackDays.map(day) } });
+    for (const [k, [email, index, stars, comment]] of W.feedback.entries()) {
+        const s = sessions[index];
+        const n = sessionDay(s);
+        const fb = await Feedback.create({
+            agency_id: prri.id, session_id: s.id, user_id: userOf[email].id, client_id: crypto.randomUUID(), rating: stars,
+            comments: comment, is_anonymous: true, submitted_at: when(n, hm(s.end_time), 5 + (k % 40)),
+        });
+        const near = (d) => Math.max(1, Math.min(5, stars + d));
+        const agree = [near(0), near(k % 3 === 0 ? -1 : 0)];
+        let agreeIndex = 0;
+        const answers = [];
+        for (const q of questions[n] ?? []) {
+            const a = { agency_id: prri.id, feedback_id: fb.id, question_id: q.id };
+            if (q.qtype === 'stars') answers.push({ ...a, rating_value: stars });
+            else if (q.qtype === 'agree') answers.push({ ...a, rating_value: agree[agreeIndex++] });
+            else if (q.qtype === 'rating') answers.push({ ...a, rating_value: near(k % 4 === 0 ? -1 : 0) });
+            else if (q.qtype === 'emoji') answers.push({ ...a, rating_value: near(0) });
+            else if (q.qtype === 'thumbs') answers.push({ ...a, rating_value: stars >= 4 ? 1 : 0, tags: stars >= 4 ? ['Clear', 'Practical'].slice(0, 1 + (k % 2)) : ['Too fast'] });
+            else if (q.qtype === 'scale10') answers.push({ ...a, rating_value: stars >= 5 ? 10 - (k % 2) : stars === 4 ? 8 + (k % 2) : 6 });
+            else if (q.qtype === 'text' && comment && q.sort_order === (stars >= 5 ? 7 : 8)) answers.push({ ...a, text_value: comment });
+        }
+        if (answers.length) await FeedbackAnswer.insertMany(answers);
+    }
+
+    for (const p of W.reentry) {
+        await ReentryPlan.create({
+            agency_id: prri.id, activity_id: activity.id, user_id: userOf[p.email].id, client_id: crypto.randomUUID(), summary: p.summary,
+            timeline: p.timeline || null, details: p.details, expected_result: p.result, support_needed: p.support, status: 'submitted', submitted_at: when(3, '15:00'),
+            ...(p.file ? { file_ref: `sample/${p.file[0]}`, file_name: p.file[0], size_bytes: p.file[1] * 1024 } : {}),
+        });
+    }
+    for (const [email, title, kind, file, kb, index] of W.outputs) {
+        await OutputSubmission.create({
+            agency_id: prri.id, activity_id: activity.id, session_id: sessions[index].id, user_id: userOf[email].id, client_id: crypto.randomUUID(),
+            title, kind, file_ref: `sample/${file}`, file_name: file, size_bytes: kb * 1024, submitted_at: when(sessionDay(sessions[index]), '16:45'),
+        });
+    }
+
+    // Messaging: an activity group with a short conversation, and an agency-wide group
+    const participantIds = registered.map((e) => userOf[e].id);
+    const everyone = (await AgencyMembership.find({ agency_id: prri.id, status: 'active' })).map((m) => m.user_id);
+    for (const g of W.groups) {
+        const group = await MessageGroup.create({ ...base, activity_id: g.scope === 'activity' ? activity.id : null, name: g.name, scope: g.scope, archived: false, admins_only: false });
+        const members = [...new Set([by, ...(g.scope === 'activity' ? [...participantIds, userOf['m.flores@prri.gov.ph'].id] : everyone)])];
+        await GroupMember.insertMany(members.map((id) => ({ agency_id: prri.id, group_id: group.id, user_id: id, muted: false, is_admin: id === by, silenced: false, joined_at: when(1, '07:00') })));
+        for (const [i, [email, body]] of g.messages.entries()) {
+            await Message.create({ agency_id: prri.id, group_id: group.id, sender_id: userOf[email].id, body, sent_at: when(2, '08:42', i * 15), removed: false });
+        }
+    }
+    console.log(`Seeded the workspace of activity: ${activity.title}`);
 }
 
 main()

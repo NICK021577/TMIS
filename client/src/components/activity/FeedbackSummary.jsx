@@ -4,7 +4,6 @@ import { Badge, Icon, MeterRow, Metric, Panel, PanelTitle } from '../ui';
 import { useStore } from '../../hooks/useStore';
 import { useAuth } from '../../context/AuthContext';
 import { useAccess } from './editContext';
-import { FEEDBACK_COMMENTS, SESSION_FEEDBACK } from '../../data/workspaceData';
 import {
   CRITERIA_LABELS, MIN_RESPONSES, averageOf, criteriaOf, distributionOf, overallOf, rateOf, recommendOf, responsesOf, standouts,
 } from '../../lib/feedbackStats';
@@ -39,17 +38,18 @@ function Delta({ value }) {
  * A Resource person sees only the sessions they teach; everyone else sees all sessions.
  */
 export default function FeedbackSummary() {
-  const { sessions, staffDays } = useStore();
+  const { sessions, staffDays, ws } = useStore();
   const { user } = useAuth();
   const access = useAccess();
+  const { stats, comments: allComments } = ws.feedback;
 
   const ordered = useMemo(() => [...sessions].sort(sessionOrder), [sessions]);
-  const rows = ordered.map((s) => ({ s, fb: SESSION_FEEDBACK[s.id] ?? null }));
+  const rows = ordered.map((s) => ({ s, fb: stats[s.id] ?? null }));
 
   // The signed-in person's name as it appears on sessions, found through their staff entry
   const myName = staffDays.flatMap((d) => d.staff).find((x) => x.email && x.email === user?.email)?.name ?? null;
   const limited = access.label === 'Resource person';
-  const mine = rows.filter((r) => myName && r.s.speaker === myName);
+  const mine = rows.filter((r) => (r.s.speakerUserId != null && r.s.speakerUserId === user?.id) || (myName && r.s.speaker === myName));
   const [scope, setScope] = useState('all');
   const mode = limited ? 'mine' : scope;
   const visible = mode === 'mine' ? mine : rows;
@@ -65,7 +65,7 @@ export default function FeedbackSummary() {
   const current = visible.find((r) => r.s.id === picked) ?? visibleRated[0] ?? visible[0] ?? null;
   const fb = current?.fb ?? null;
   const n = responsesOf(fb);
-  const comments = current ? FEEDBACK_COMMENTS.filter((c) => c.session === current.s.title) : [];
+  const comments = current ? allComments.filter((c) => c.sessionId === current.s.id) : [];
   const small = fb && n < MIN_RESPONSES;
   const dist = fb ? fb.dist : [0, 0, 0, 0, 0];
   const maxD = Math.max(1, ...dist);
@@ -102,7 +102,7 @@ export default function FeedbackSummary() {
           </p>
         </div>
         <Metric label="Response rate" value={pct(shownEligible ? shownResponses / shownEligible : null)} note={`${shownResponses} of ${shownEligible} answers`} tone="brand" />
-        <Metric label="Would recommend" value={recommendOf(visible.map((r) => r.fb)) == null ? '—' : `${Math.round(recommendOf(visible.map((r) => r.fb)))}%`} note="Answered Yes" />
+        <Metric label="Would recommend" value={recommendOf(visible.map((r) => r.fb)) == null ? '—' : `${Math.round(recommendOf(visible.map((r) => r.fb)))}%`} note="9 or 10 out of 10" />
         <Metric label="Sessions rated" value={`${visibleRated.length} of ${visible.length}`} note={visible.length > visibleRated.length ? 'The rest have not happened yet' : 'All sessions rated'} />
       </div>
 
@@ -173,7 +173,7 @@ export default function FeedbackSummary() {
                   </div>
                   <div className="space-y-1.5 text-xs text-ink-600">
                     <p><strong className="font-medium text-ink-950">{n}</strong> of {fb.eligible} answered ({pct(rateOf(fb))})</p>
-                    <p><strong className="font-medium text-ink-950">{fb.recommend}%</strong> would recommend</p>
+                    {fb.recommend != null && <p><strong className="font-medium text-ink-950">{fb.recommend}%</strong> would recommend</p>}
                     <Delta value={delta(averageOf(fb), activityAvg)} />
                   </div>
                 </div>
@@ -194,7 +194,8 @@ export default function FeedbackSummary() {
                       <div>
                         <h3 className="mb-3 text-xs font-medium uppercase tracking-wide text-ink-500">By criteria</h3>
                         <ul className="space-y-3">
-                          {Object.entries(fb.criteria).map(([k, v]) => <MeterRow key={k} label={CRITERIA_LABELS[k]} value={(v / 5) * 100} display={f1(v)} tone={tone(v)} labelWidth={132} />)}
+                          {!Object.keys(fb.criteria ?? {}).length && <li className="text-[13px] text-ink-500">This session’s form has no criteria questions.</li>}
+                          {Object.entries(fb.criteria ?? {}).map(([k, v]) => <MeterRow key={k} label={CRITERIA_LABELS[k]} value={(v / 5) * 100} display={f1(v)} tone={tone(v)} labelWidth={132} />)}
                         </ul>
                       </div>
                     </div>

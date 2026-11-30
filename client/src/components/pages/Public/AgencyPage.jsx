@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { AnimatePresence, animate, motion, useReducedMotion } from 'motion/react';
 import { useAuth } from '../../../context/AuthContext';
 import { useStore } from '../../../hooks/useStore';
-import { AGENCY } from '../../../data/mockData';
 import { brandVars } from '../../../lib/brand';
 import { copyText } from '../../../lib/download';
 import { Badge, Button, Icon } from '../../ui';
@@ -17,7 +16,6 @@ const TABS = [{ id: 'activities', label: 'Activities', icon: 'calendar' }, { id:
 const FILTERS = ['Upcoming', 'Past', 'All'];
 
 const compact = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}K` : String(n));
-const parseCount = (s) => { const n = parseFloat(s); return /k$/i.test(s) ? Math.round(n * 1000) : Math.round(n) || 0; };
 
 /** A number that counts up when it appears. */
 function CountUp({ to }) {
@@ -60,7 +58,7 @@ export default function AgencyPage({ notify }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { profile, brand, activities, cover } = useStore();
+  const { profile, brand, activities, cover, followers } = useStore();
   const reduce = useReducedMotion();
 
   const valid = slug?.toLowerCase() === profile.shortName.toLowerCase();
@@ -84,7 +82,7 @@ export default function AgencyPage({ notify }) {
 
   if (!valid) return <NotFound />;
 
-  const subs = parseCount(AGENCY.subscribers) + (subscribed ? 1 : 0);
+  const subs = followers + (subscribed ? 1 : 0);
   const register = (a, done) => notify?.(done ? `Outcome reports for “${a.title}” are shared in the UniFyle app` : `Participants register for “${a.title}” in the UniFyle app`);
   const proceed = () => navigate(user ? '/dashboard' : '/');
 
@@ -128,7 +126,7 @@ export default function AgencyPage({ notify }) {
                 <div className="min-w-0 flex-1 pt-3">
                   <h1 className="text-2xl font-medium leading-tight tracking-[-0.6px] text-ink-950 sm:text-[28px]">{profile.name}</h1>
                   <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-ink-500">
-                    <span>@{profile.shortName.toLowerCase()}</span><i className="h-1 w-1 rounded-full bg-ink-300" /><span>Government agency</span><i className="h-1 w-1 rounded-full bg-ink-300" /><span>{AGENCY.region}</span>
+                    <span>@{profile.shortName.toLowerCase()}</span><i className="h-1 w-1 rounded-full bg-ink-300" /><span>Government agency</span><i className="h-1 w-1 rounded-full bg-ink-300" /><span>{profile.region}</span>
                   </p>
                 </div>
                 <div className="flex items-center gap-2 pt-3">

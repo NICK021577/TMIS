@@ -25,6 +25,14 @@ const Invitation = require('../models/invitationModel');
 const InvitationRedemption = require('../models/invitationRedemptionModel');
 const Notification = require('../models/notificationModel');
 const AuditLog = require('../models/auditLogModel');
+const Feedback = require('../models/feedbackModel');
+const FeedbackQuestion = require('../models/feedbackQuestionModel');
+const FeedbackAnswer = require('../models/feedbackAnswerModel');
+const ReentryPlan = require('../models/reentryPlanModel');
+const AgencyFollower = require('../models/agencyFollowerModel');
+const Document = require('../models/documentModel');
+const Resource = require('../models/resourceModel');
+const DocumentType = require('../models/documentTypeModel');
 const { HTTP_STATUS } = require('../config/constants');
 const { SALT } = require('../config/config');
 const { AppError } = require('../middleware/errorHandler');
@@ -130,6 +138,20 @@ async function loadProfile(agency) {
     };
 }
 
+/**
+ * The status an activity shows. Draft and Cancelled are always set by hand. Any other status follows the dates
+ * (before the start Upcoming, during Ongoing, after the end Completed), unless someone set it by hand
+ * (details.statusMode = 'manual'), for example to close an activity early.
+ */
+function effectiveStatus(a, today = isoDate(new Date())) {
+    const extra = a.details ?? {};
+    if (a.status === 'draft' || a.status === 'cancelled' || extra.statusMode === 'manual' || extra.datesTbd) return a.status;
+    const start = isoDate(a.start_date);
+    const end = isoDate(a.end_date);
+    return today < start ? 'upcoming' : today > end ? 'completed' : 'ongoing';
+}
+const isAutomatic = (a) => !['draft', 'cancelled'].includes(a.status) && a.details?.statusMode !== 'manual';
+
 async function loadActivities(ctx, agency, names) {
     const rows = await Activity.find({ agency_id: ctx.agencyId }, { sort: { start_date: -1, id: -1 } });
     const ids = rows.map((a) => a.id).concat(0);
@@ -161,7 +183,8 @@ async function loadActivities(ctx, agency, names) {
             start: extra.datesTbd ? '' : start,
             end: extra.datesTbd ? '' : end,
             venue: a.venue,
-            status: ACTIVITY_STATUS_LABEL[a.status],
+            status: ACTIVITY_STATUS_LABEL[effectiveStatus(a)],
+            statusMode: isAutomatic(a) ? 'auto' : 'manual',
             participants: (regs[a.id] ?? []).length,
             capacity: a.max_participants ?? 0,
             tenant: agency.short_name,
@@ -186,13 +209,22 @@ async function loadActivities(ctx, agency, names) {
 
 async function loadBudget(ctx, names) {
     const items = await BudgetItem.find({ agency_id: ctx.agencyId }, { sort: { id: 1 } });
-    const costs = byKey(await ActualCost.find({ agency_id: ctx.agencyId }, { sort: { incurred_on: 1 } }), 'budget_item_id');
+    const costRows = await ActualCost.find({ agency_id: ctx.agencyId }, { sort: { incurred_on: 1 } });
+    const costs = byKey(costRows, 'budget_item_id');
+    const receiptIds = costRows.map((c) => c.receipt_document_id).filter(Boolean);
+    const linked = Object.fromEntries((await Resource.find({ agency_id: ctx.agencyId }, { select: 'name budget_item_id' })).filter((r) => r.budget_item_id).map((r) => [r.budget_item_id, r.name]));
+    const receipts = Object.fromEntries((receiptIds.length ? await Document.find({ id: receiptIds }, { select: 'file_name' }) : []).map((d) => [d.id, d]));
     const annualRows = await AnnualBudget.find({ agency_id: ctx.agencyId });
     const year = annualRows.length ? Math.max(...annualRows.map((r) => r.year)) : new Date().getFullYear();
     return {
         items: items.map((i) => {
             const paid = costs[i.id] ?? [];
+            const last = paid[paid.length - 1];
+            const receipt = last?.receipt_document_id ? receipts[last.receipt_document_id] : null;
             return {
+                ...(receipt ? { receipt: receipt.file_name, receiptUrl: `/api/workspace/files/document/${receipt.id}` } : {}),
+                ...(last?.remarks ? { remarks: last.remarks } : {}),
+                ...(linked[i.id] ? { resource: linked[i.id] } : {}),
                 id: i.id,
                 activityId: i.activity_id,
                 category: names.categories[i.category_id] ?? 'Other',
@@ -283,6 +315,72 @@ async function loadNotifications(ctx) {
     }));
 }
 
+/**
+ * Figures for the Dashboard and Reports, per activity, so the console can total any selection of activities:
+ * sessions held, attendance (check-ins of registered people at held sessions), reentry plans and feedback.
+ * participantIds are user ids only (for counting unique participants), never names.
+ */
+async function loadAnalytics(ctx) {
+    const [sessions, registrations, attendance, feedbacks, plans, questions] = await Promise.all([
+        Session.find({ agency_id: ctx.agencyId }, { select: 'activity_id session_date start_time' }),
+        Registration.find({ agency_id: ctx.agencyId }, { select: 'activity_id user_id' }),
+        Attendance.find({ agency_id: ctx.agencyId, direction: 'in' }, { select: 'session_id user_id' }),
+        Feedback.find({ agency_id: ctx.agencyId }, { select: 'session_id user_id rating' }),
+        ReentryPlan.find({ agency_id: ctx.agencyId, status: 'submitted' }, { select: 'activity_id user_id' }),
+        FeedbackQuestion.find({ agency_id: ctx.agencyId, criterion: ['content', 'speaker', 'venue'] }, { select: 'criterion qtype' }),
+    ]);
+    const answers = questions.length && feedbacks.length
+        ? await FeedbackAnswer.find({ question_id: questions.map((q) => q.id) }, { select: 'feedback_id question_id rating_value' })
+        : [];
+    const now = Date.now();
+    const held = sessions.filter((s) => new Date(`${isoDate(s.session_date)}T${String(s.start_time).slice(0, 5)}:00+08:00`).getTime() <= now);
+    const activityOf = Object.fromEntries(sessions.map((s) => [s.id, s.activity_id]));
+    const heldBy = byKey(held, 'activity_id');
+    const regsBy = byKey(registrations, 'activity_id');
+    const criterionOf = Object.fromEntries(questions.filter((q) => ['rating', 'stars', 'emoji', 'agree'].includes(q.qtype)).map((q) => [q.id, q.criterion]));
+    const feedbackActivity = Object.fromEntries(feedbacks.map((f) => [f.id, activityOf[f.session_id]]));
+
+    const out = {};
+    const entry = (id) => (out[id] ??= {
+        sessionsHeld: 0, attendanceHits: 0, attendancePossible: 0, registered: 0, participantIds: [], reentrySubmitted: 0,
+        feedback: { responses: 0, eligible: 0, ratingSum: 0, criteria: { content: [0, 0], speaker: [0, 0], venue: [0, 0] } },
+    });
+    for (const [activityId, regs] of Object.entries(regsBy)) {
+        const e = entry(activityId);
+        e.registered = regs.length;
+        e.participantIds = regs.map((r) => r.user_id);
+    }
+    for (const [activityId, list] of Object.entries(heldBy)) {
+        const e = entry(activityId);
+        e.sessionsHeld = list.length;
+        e.attendancePossible = list.length * e.registered;
+        e.feedback.eligible = list.length * e.registered;
+    }
+    const heldIds = new Set(held.map((s) => s.id));
+    const seen = new Set();
+    for (const a of attendance) {
+        const key = `${a.session_id}:${a.user_id}`;
+        if (!heldIds.has(a.session_id) || seen.has(key)) continue;
+        seen.add(key);
+        entry(activityOf[a.session_id]).attendanceHits += 1;
+    }
+    for (const f of feedbacks) {
+        const e = entry(activityOf[f.session_id]);
+        e.feedback.responses += 1;
+        e.feedback.ratingSum += Number(f.rating) || 0;
+    }
+    for (const a of answers) {
+        const c = criterionOf[a.question_id];
+        const activityId = feedbackActivity[a.feedback_id];
+        if (!c || activityId == null || a.rating_value == null) continue;
+        const pair = entry(activityId).feedback.criteria[c];
+        pair[0] += a.rating_value;
+        pair[1] += 1;
+    }
+    for (const p of plans) entry(p.activity_id).reentrySubmitted += 1;
+    return out;
+}
+
 async function loadState(ctx) {
     const agency = await Agency.findById(ctx.agencyId);
     const [categories, partners, funding, types, budgetCategories] = await Promise.all([
@@ -296,7 +394,7 @@ async function loadState(ctx) {
     const names = { types: nameMap(types), funding: nameMap(funding), categories: nameMap(budgetCategories) };
     const categoryNames = nameMap(categories);
 
-    const [profile, acts, budget, plans, people, invites, notifications] = await Promise.all([
+    const [profile, acts, budget, plans, people, invites, notifications, analytics, followers] = await Promise.all([
         loadProfile(agency),
         loadActivities(ctx, agency, names),
         loadBudget(ctx, names),
@@ -304,10 +402,14 @@ async function loadState(ctx) {
         loadPeople(ctx, categoryNames),
         loadInvites(ctx, categoryNames),
         loadNotifications(ctx),
+        loadAnalytics(ctx),
+        AgencyFollower.countDocuments({ agency_id: ctx.agencyId }),
     ]);
 
     return {
         ...profile,
+        followers,
+        analytics,
         categories: categories.map((c) => ({ id: c.id, name: c.name, archived: !!c.archived })),
         partners: partners.map((p) => ({ id: p.id, name: p.name, type: PARTNER_TYPE_LABEL[p.type], own: !!p.is_self, archived: !!p.archived })),
         fundingSources: funding.map((f) => ({ id: f.id, name: f.name, partnerId: f.partner_id ?? null, archived: !!f.archived })),
@@ -352,7 +454,11 @@ async function replaceLines(Model, ctx, activityId, lines) {
 /** Saves the "details" of an activity (description, funding, lead, topics, objectives, outcomes, program flow…). */
 async function saveDetails(ctx, activity, d) {
     const programFlow = d.programFlow && typeof d.programFlow === 'object'
-        ? { file: text(d.programFlow.file, { max: 255 }), type: text(d.programFlow.type, { max: 100 }), size: text(d.programFlow.size, { max: 32 }), uploaded: text(d.programFlow.uploaded, { max: 32 }) }
+        ? {
+            file: text(d.programFlow.file, { max: 255 }), type: text(d.programFlow.type, { max: 100 }), size: text(d.programFlow.size, { max: 32 }), uploaded: text(d.programFlow.uploaded, { max: 32 }),
+            // the uploaded file, kept with the activity's documents
+            ...(Number.isInteger(d.programFlow.docId) ? { docId: d.programFlow.docId } : {}),
+        }
         : null;
     const topics = text(d.topics, { max: 2000, label: 'Topics' });
     await Activity.findByIdAndUpdate(activity.id, {
@@ -617,21 +723,38 @@ const WorkspaceController = {
         return { created: activity.id };
     }, HTTP_STATUS.CREATED),
 
-    // PATCH /activities/:id { title, type, venue, status, capacity, start, end }
+    /**
+     * PATCH /activities/:id { title, type, venue, status, capacity, start, end }
+     * status: 'Automatic' (follow the dates), or Upcoming / Ongoing / Completed set by hand, or Draft / Cancelled.
+     */
     updateActivity: handler(async (ctx, b, p) => {
         const activity = await own(Activity, ctx, p.id, 'Activity');
         const patch = { updated_by: ctx.userId };
+        let details = { ...(activity.details ?? {}) };
         if (b.title !== undefined) patch.title = text(b.title, { required: true, label: 'Title' });
         if (b.venue !== undefined) patch.venue = text(b.venue, { required: true, label: 'Venue' });
         if (b.type !== undefined) patch.activity_type_id = await idByName(ActivityType, ctx, b.type, { create: true });
-        if (b.status !== undefined) patch.status = codeOf(ACTIVITY_STATUS, b.status, 'status');
         if (b.capacity !== undefined) patch.max_participants = Number(b.capacity) > 0 ? Math.round(Number(b.capacity)) : null;
         if (b.start !== undefined || b.end !== undefined) {
             patch.start_date = date(b.start ?? isoDate(activity.start_date), 'Start date');
             patch.end_date = date(b.end ?? isoDate(activity.end_date), 'End date');
             if (patch.end_date < patch.start_date) throw new AppError('The end date is before the start date.', HTTP_STATUS.BAD_REQUEST);
-            patch.details = { ...(activity.details ?? {}), datesTbd: false };
+            details = { ...details, datesTbd: false };
         }
+        if (b.status !== undefined) {
+            const automatic = b.status === 'Automatic';
+            const status = automatic ? 'upcoming' : codeOf(ACTIVITY_STATUS, b.status, 'status');
+            // leaving Draft schedules the activity, so it needs its dates and venue
+            if (status !== 'draft' && status !== 'cancelled') {
+                if (details.datesTbd) throw new AppError('Set the start and end dates before scheduling this activity.', HTTP_STATUS.BAD_REQUEST);
+                if ((patch.venue ?? activity.venue) === 'To be announced') throw new AppError('Set the venue before scheduling this activity.', HTTP_STATUS.BAD_REQUEST);
+            }
+            patch.status = status;
+            details = { ...details, statusMode: automatic ? 'auto' : 'manual' };
+            const before = ACTIVITY_STATUS_LABEL[effectiveStatus(activity)];
+            await audit(ctx, 'activity.status_changed', 'activity', activity.title, `${before} → ${automatic ? 'Automatic (follows the dates)' : b.status}`);
+        }
+        if (details !== activity.details) patch.details = details;
         await Activity.findByIdAndUpdate(activity.id, patch);
     }),
 
@@ -647,25 +770,43 @@ const WorkspaceController = {
     }),
 
     /* Budget lines of an activity */
+    // POST /budget-items { activityId, category, item, qty, unit, funding, resourceId }  - resourceId links a resource of the activity
     createBudgetItem: handler(async (ctx, b) => {
         const activity = await own(Activity, ctx, b.activityId, 'Activity');
+        const resource = b.resourceId != null ? await Resource.findOne({ id: toId(b.resourceId, 'Resource not found'), activity_id: activity.id }) : null;
+        if (b.resourceId != null && !resource) throw new AppError('Resource not found', HTTP_STATUS.NOT_FOUND);
         const row = await BudgetItem.create({ agency_id: ctx.agencyId, activity_id: activity.id, ...(await budgetFields(ctx, b)), created_by: ctx.userId });
+        if (resource) await Resource.findByIdAndUpdate(resource.id, { budget_item_id: row.id, updated_by: ctx.userId });
         return { created: row.id };
     }, HTTP_STATUS.CREATED),
     deleteBudgetItem: handler(async (ctx, b, p) => {
         const row = await own(BudgetItem, ctx, p.id, 'Budget item');
         await ActualCost.deleteMany({ budget_item_id: row.id });
+        await Resource.updateMany({ budget_item_id: row.id }, { budget_item_id: null });
         await BudgetItem.findByIdAndDelete(row.id);
     }),
-    // PUT /budget-items/:id/actual { actual, actualDate }  - what was actually spent on the line
+    /**
+     * PUT /budget-items/:id/actual { actual, actualDate, remarks, receipt: { name, data } }  - what was actually spent on the line.
+     * A receipt is kept with the activity's documents (type Receipt). Without a new one, the earlier receipt stays.
+     */
     recordActual: handler(async (ctx, b, p) => {
         const row = await own(BudgetItem, ctx, p.id, 'Budget item');
         const amount = Number(b.actual);
         if (!(amount >= 0)) throw new AppError('Enter the amount spent.', HTTP_STATUS.BAD_REQUEST);
+        const previous = await ActualCost.find({ budget_item_id: row.id });
+        let receiptId = previous.find((c) => c.receipt_document_id)?.receipt_document_id ?? null;
+        if (b.receipt) {
+            const file = await saveUpload(b.receipt, { folder: 'documents', allowed: ['pdf', 'jpg', 'jpeg', 'png'], maxBytes: 10 * 1048576, label: 'Receipt' });
+            const doc = await Document.create({
+                agency_id: ctx.agencyId, activity_id: row.activity_id, doc_type_id: await idByName(DocumentType, ctx, 'Receipt', { create: true }),
+                uploaded_by: ctx.userId, file_name: file.file_name, file_ref: file.file_ref, size_bytes: file.size_bytes, note: `Receipt: ${row.description}`.slice(0, 255), uploaded_at: new Date(),
+            });
+            receiptId = doc.id;
+        }
         await ActualCost.deleteMany({ budget_item_id: row.id });
         await ActualCost.create({
-            agency_id: ctx.agencyId, budget_item_id: row.id, recorded_by: ctx.userId, amount,
-            incurred_on: b.actualDate ? date(b.actualDate, 'Date') : isoDate(new Date()), created_by: ctx.userId,
+            agency_id: ctx.agencyId, budget_item_id: row.id, recorded_by: ctx.userId, amount, receipt_document_id: receiptId,
+            incurred_on: b.actualDate ? date(b.actualDate, 'Date') : isoDate(new Date()), remarks: text(b.remarks, { max: 1000, label: 'Remarks' }) || null,
         });
     }),
 

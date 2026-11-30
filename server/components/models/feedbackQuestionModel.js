@@ -11,6 +11,7 @@ const FeedbackQuestionModel = new Schema({
     criterion: { type: String, trim: true, maxlength: 20, enum: ['overall', 'content', 'speaker', 'venue', 'recommend'] },
     options: { type: Schema.Types.Mixed }, // the choices, or the quick tags of a thumbs question
     required: { type: Boolean, required: true, default: false },
+    archived: { type: Boolean, required: true, default: false }, // removed from the form but kept for the answers already given
     sort_order: { type: Number, integer: true, required: true, default: 0 },
     created_at: { type: Date, required: true, default: Date.now },
     created_by: { type: Number, integer: true, required: true, ref: 'user' },

@@ -70,14 +70,17 @@ Besides the standard resource endpoints below, the web console uses three featur
 |---|---|---|
 | `/api/public` | anyone | `POST /applications` (Register your agency, documents as base64 data URLs), `GET /registration-rules`, `GET /files/branding/:name` |
 | `/api/platform` | Super Admin | `GET /state`; decide applications (approving creates the agency and its first Agency Administrator and returns a one-time temporary password); create, suspend and reactivate agencies; suspend accounts and memberships; reset passwords; global settings |
-| `/api/workspace` | agency staff (writes: Agency Administrator, some also Committee Member) | `GET /state`; profile, branding, participant categories, partners, funding sources, calendar plans, publishing, annual budget, activities with details and partners, budget lines and actual costs, participant invitations, invite codes, notifications |
+| `/api/workspace` | agency staff (writes: Agency Administrator, some also Committee Member) | `GET /state`; profile, branding, participant categories, partners, funding sources, calendar plans, publishing, annual budget, activities with details and partners, budget lines and actual costs, participant invitations, invite codes, notifications, follower count, per-activity analytics (Dashboard, Reports) |
+| `/api/workspace/activities/:id` | agency staff; writes follow the person's role **in that activity** (Staffing tab), the Agency Administrator may do everything | `GET /workspace` (everything inside one activity); days, sessions and their materials, staffing, resources, documents, paper attendance sheets, check-ins recorded by staff, feedback forms (with feedback results), reentry reminders, certificate settings, release and files, report versions and sections. Every write answers with the fresh workspace. Code: `controller/activityWorkspaceController.js` |
+| `/api/workspace/files/:kind/:id` | agency staff | a stored file (`material`, `document`, `output`, `reentry`, `certificate`); opens in the browser, `?download=1` downloads it |
+| `/api/workspace/messaging` | agency staff | conversations, one conversation (`GET /:gid`, marks it read), new group, direct message, send, posting rules, silence or remove members, delete. Code: `controller/messagingController.js` |
 
 Missing tables are created automatically, but a model change does **not** alter a table that already exists. For that, add a step to `components/utils/migrations.js` (for example `addColumn('agency', 'description', 'text')`). The steps run on every server start and with `npm run db:schema`, and each one is safe to run again, so teammates' databases catch up by themselves.
 
 ## Basics
 
 - **Base URL:** `http://localhost:8000/api` (the port is `PORT` from `.env`).
-- **Format:** request and response bodies are JSON. Send `Content-Type: application/json`. Bodies larger than 1 MB are rejected, except on `/api/public` (40 MB, application documents) and `/api/workspace` (12 MB, branding images), which carry files as base64 data URLs.
+- **Format:** request and response bodies are JSON. Send `Content-Type: application/json`. Bodies larger than 1 MB are rejected, except on `/api/public` (40 MB, application documents) and `/api/workspace` (16 MB: branding images, and activity documents up to 10 MB each), which carry files as base64 data URLs.
 - **Field names** are `snake_case`, exactly as in the [resource reference](#resource-reference).
 - **IDs** are auto-increment integers assigned by the database. An `id` sent in a request body is ignored. Two resources use a different key: [`/api/participant-profiles`](#apiparticipant-profiles) uses `user_id` and [`/api/platform-settings`](#apiplatform-settings) uses `key`.
 - **Dates:** date-time fields are ISO 8601 strings (`2026-11-22T12:29:27.000Z`). Date-only fields use `YYYY-MM-DD` and time fields use `HH:MM`.

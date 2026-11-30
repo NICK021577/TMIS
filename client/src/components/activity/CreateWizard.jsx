@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { Badge, Button, Callout, Field, Icon, Modal, inputCls, textareaCls } from '../ui';
 import { useStore } from '../../hooks/useStore';
-import { peso } from '../../data/mockData';
-import { ROLE_OPTIONS } from '../../data/workspaceData';
-import { estOf, formatRange } from '../../lib/budgetModel';
+import { PARTNER_ROLES as ROLE_OPTIONS } from '../../lib/activityAccess';
+import { estOf, formatRange, peso } from '../../lib/budgetModel';
 import PartnerSelect from '../shared/PartnerSelect';
 
 const STEPS = ['Basics', 'Plan & agencies', 'Allocated budget', 'Required documents', 'Review'];

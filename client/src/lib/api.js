@@ -20,6 +20,9 @@ function fail(message, status) {
   return err;
 }
 
+/** A path the server answers with ('/api/workspace/files/…') as an address the browser can open (the API may be on another port). */
+export const fileUrl = (path) => (typeof path === 'string' && path.startsWith('/api/') ? `${BASE}${path.slice(4)}` : path);
+
 export async function api(path, { method = 'GET', body } = {}) {
   let res;
   try {

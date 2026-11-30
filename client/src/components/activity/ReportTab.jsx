@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useConfirm } from '../modals/confirmContext';
 import { ActionIcon, Badge, Button, Callout, Icon, Panel, PanelTitle } from '../ui';
 import { useStore } from '../../hooks/useStore';
-import { useAuth } from '../../context/AuthContext';
 import { useEditing } from './editContext';
 import { copyText, downloadFile } from '../../lib/download';
 import { SECTION_DEFS, buildSnapshot, draftSections, readinessNotes, reportHtml, reportText, snapshotFacts } from '../../lib/reportDraft';
@@ -13,7 +12,7 @@ const STATUS = {
   final: { label: 'Final', tone: 'ok' },
 };
 const STEPS = [['generated', 'AI draft'], ['reviewed', 'Reviewed'], ['final', 'Final']];
-const when = () => new Date().toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const sourceOf = Object.fromEntries(SECTION_DEFS.map((d) => [d.id, d.source]));
 
 function Stepper({ status }) {
   const at = STEPS.findIndex(([k]) => k === status);
@@ -41,26 +40,21 @@ function Stepper({ status }) {
 export function ReportTab({ activity, notify }) {
   const editing = useEditing();
   const confirm = useConfirm();
-  const { user } = useAuth();
-  const { sessions, items, getDetails, reports, setReports } = useStore();
+  const { sessions, items, getDetails, reports, ws, createReport, editReportSection, setReportStatus } = useStore();
 
-  const entry = reports[activity.id] ?? { versions: [], current: null };
-  const version = entry.versions.find((v) => v.v === entry.current) ?? null;
+  // Versions are stored on the server; the newest is shown unless another is picked
+  const [picked, setPicked] = useState(null);
+  const entry = { versions: reports, current: picked ?? reports.at(-1)?.v ?? null };
+  const version = reports.find((v) => v.v === entry.current) ?? null;
   const locked = version?.status === 'final';
   const canEdit = editing && !locked;
 
-  const snapshot = buildSnapshot({ activity, details: getDetails(activity), sessions, items });
+  const snapshot = buildSnapshot({ activity, details: getDetails(activity), sessions, items, ws });
   const notes = readinessNotes(snapshot);
 
   const [busy, setBusy] = useState(null);   // { step } while "generating"
   const timers = useRef([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
-
-  const patch = (fn) => setReports((r) => {
-    const cur = r[activity.id] ?? { versions: [], current: null };
-    return { ...r, [activity.id]: fn(cur) };
-  });
-  const patchVersion = (v, fn) => patch((cur) => ({ ...cur, versions: cur.versions.map((x) => (x.v === v ? fn(x) : x)) }));
 
   const STEP_TEXT = ['Collecting totals', 'Drafting sections', 'Checking numbers'];
   const generate = async () => {
@@ -69,33 +63,27 @@ export function ReportTab({ activity, notify }) {
       if (!ok) return;
     }
     setBusy({ step: 0 });
-    timers.current.push(setTimeout(() => setBusy({ step: 1 }), 600), setTimeout(() => setBusy({ step: 2 }), 1200));
-    timers.current.push(setTimeout(() => {
-      const next = (entry.versions.at(-1)?.v ?? 0) + 1;
-      patch((cur) => ({
-        current: next,
-        versions: [...cur.versions, { v: next, status: 'generated', sections: draftSections(snapshot), snapshot, createdAt: when(), createdBy: user?.name ?? 'You', reviewedBy: null, finalizedAt: null }],
-      }));
-      setBusy(null);
-      notify?.(`Draft v${next} generated`);
-    }, 1800));
+    timers.current.push(setTimeout(() => setBusy((b) => b && { step: 1 }), 400));
+    const res = await createReport(snapshot, draftSections(snapshot));
+    setBusy((b) => b && { step: 2 });
+    timers.current.push(setTimeout(() => setBusy(null), 300));
+    if (res) { setPicked(res.created); notify?.(`Draft v${res.created} generated`); }
   };
 
-  const edit = (id, text) => patchVersion(version.v, (x) => ({ ...x, sections: x.sections.map((s) => (s.id === id ? { ...s, text, edited: true } : s)) }));
+  const edit = (id, text) => editReportSection(version.id, id, text);
   const redo = (id) => {
     const fresh = draftSections(snapshot).find((s) => s.id === id);
-    patchVersion(version.v, (x) => ({ ...x, sections: x.sections.map((s) => (s.id === id ? { ...fresh } : s)) }));
+    editReportSection(version.id, id, fresh.text, false);
     notify?.('Section redrafted');
   };
-  const review = () => { patchVersion(version.v, (x) => ({ ...x, status: 'reviewed', reviewedBy: user?.name ?? 'You', reviewedAt: when() })); notify?.('Marked as reviewed'); };
+  const review = async () => { if (await setReportStatus(version.id, 'reviewed')) notify?.('Marked as reviewed'); };
   const finalize = async () => {
     if (!(await confirm({ tone: 'info', title: 'Finalize this report?', message: 'It becomes the official report and can no longer be edited. You can still start a new version.', confirmLabel: 'Finalize' }))) return;
-    patchVersion(version.v, (x) => ({ ...x, status: 'final', finalizedAt: when(), finalizedBy: user?.name ?? 'You' }));
-    notify?.('Report finalized');
+    if (await setReportStatus(version.id, 'final')) notify?.('Report finalized');
   };
 
   const title = `${activity.title}: Activity report`;
-  const sections = version?.sections ?? [];
+  const sections = (version?.sections ?? []).map((s) => ({ ...s, source: sourceOf[s.id] }));
   const exportWord = () => { downloadFile(`${activity.title.replace(/\W+/g, '_')}_report_v${version.v}.doc`, reportHtml(title, sections), 'application/msword'); notify?.('Report downloaded'); };
   const copy = () => { copyText(reportText(title, sections)); notify?.('Report copied'); };
 
@@ -212,7 +200,7 @@ export function ReportTab({ activity, notify }) {
             <ul className="space-y-1.5">
               {[...entry.versions].reverse().map((x) => (
                 <li key={x.v}>
-                  <button type="button" onClick={() => patch((cur) => ({ ...cur, current: x.v }))} aria-pressed={x.v === version.v}
+                  <button type="button" onClick={() => setPicked(x.v)} aria-pressed={x.v === version.v}
                     className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] transition-colors ${x.v === version.v ? 'bg-brand-50 text-ink-950' : 'text-ink-700 hover:bg-white/60'}`}>
                     <span><strong className="font-medium">v{x.v}</strong> <span className="text-xs text-ink-500">· {x.createdAt}</span></span>
                     <Badge value={STATUS[x.status].label} tone={STATUS[x.status].tone} variant="pill" />

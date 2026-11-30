@@ -8,9 +8,8 @@
  */
 import { estOf } from './budgetModel';
 import {
-  CRITERIA_LABELS, averageOf, criteriaOf, overallOf, rateOf, recommendOf, responsesOf,
+  CRITERIA_LABELS, averageOf, criteriaOf, overallOf, recommendOf, responsesOf,
 } from './feedbackStats';
-import { CERT_ROWS, OUTPUTS, OUTPUT_SUBMISSIONS, REENTRY, SESSION_FEEDBACK } from '../data/workspaceData';
 
 export const SECTION_DEFS = [
   { id: 'summary',         title: 'Executive summary',            source: 'All data below' },
@@ -27,9 +26,12 @@ const f1 = (n) => (n == null ? '—' : n.toFixed(1));
 const num = (v) => Number.parseInt(String(v), 10) || 0;
 const list = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
-/** Totals for one activity. Nothing here identifies a participant. */
-export function buildSnapshot({ activity, details, sessions, items }) {
-  const rated = sessions.map((s) => ({ s, fb: SESSION_FEEDBACK[s.id] ?? null })).filter((r) => r.fb);
+/**
+ * Totals for one activity. Nothing here identifies a participant.
+ * `ws` is the activity's workspace from the server: feedback stats, certificate rows (attendance), outputs, reentry plans.
+ */
+export function buildSnapshot({ activity, details, sessions, items, ws }) {
+  const rated = sessions.map((s) => ({ s, fb: ws.feedback.stats[s.id] ?? null })).filter((r) => r.fb);
   const fbs = rated.map((r) => r.fb);
   const ranked = [...rated].sort((a, b) => averageOf(b.fb) - averageOf(a.fb));
 
@@ -39,11 +41,13 @@ export function buildSnapshot({ activity, details, sessions, items }) {
   const actual = withActual.reduce((s, i) => s + i.actual, 0);
   const comparable = withActual.reduce((s, i) => s + estOf(i), 0);
 
-  const attended = CERT_ROWS.reduce((s, r) => s + num(r.attended.split(' of ')[0]), 0);
-  const possible = CERT_ROWS.reduce((s, r) => s + num(r.attended.split(' of ')[1]), 0);
-  const trained = OUTPUTS.find((o) => o.output === 'Participants trained');
+  // attendance per registered participant, "sessions attended of sessions held"
+  const people = ws.certificates.rows;
+  const attended = people.reduce((s, r) => s + num(r.attended.split(' of ')[0]), 0);
+  const possible = people.reduce((s, r) => s + num(r.attended.split(' of ')[1]), 0);
+  const trained = people.filter((r) => num(r.attended.split(' of ')[0]) > 0).length;
 
-  const byType = OUTPUT_SUBMISSIONS.reduce((m, o) => ({ ...m, [o.type]: (m[o.type] ?? 0) + 1 }), {});
+  const byType = ws.outputs.reduce((m, o) => ({ ...m, [o.type]: (m[o.type] ?? 0) + 1 }), {});
 
   return {
     activity: { title: activity.title, type: activity.type, dates: activity.date, venue: activity.venue, status: activity.status },
@@ -56,7 +60,7 @@ export function buildSnapshot({ activity, details, sessions, items }) {
       days: new Set(sessions.map((s) => s.day)).size,
     },
     participants: {
-      planned: num(trained?.planned), trained: num(trained?.conducted),
+      planned: activity.capacity || people.length, registered: people.length, trained,
       attendanceRate: possible ? attended / possible : null,
     },
     feedback: {
@@ -74,9 +78,9 @@ export function buildSnapshot({ activity, details, sessions, items }) {
       difference: actual - comparable,
     },
     outputs: {
-      submissions: OUTPUT_SUBMISSIONS.length, byType,
-      reentrySubmitted: REENTRY.filter((r) => r.status === 'Submitted').length,
-      reentryPending: REENTRY.filter((r) => r.status === 'Pending').length,
+      submissions: ws.outputs.length, byType,
+      reentrySubmitted: ws.reentry.filter((r) => r.status === 'Submitted').length,
+      reentryPending: ws.reentry.filter((r) => r.status === 'Pending').length,
     },
   };
 }
@@ -118,7 +122,7 @@ export function draftSections(sn) {
       `${a.title} is a ${String(a.type).toLowerCase()} held ${a.dates} at ${a.venue}. ` +
       `${sn.participants.trained} of ${sn.participants.planned} planned participants were trained over ${sn.sessions.days} days` +
       `${att == null ? '' : `, with an average attendance of ${Math.round(att * 100)}%`}. ` +
-      (fb.overall == null ? 'Participant feedback has not been collected yet.' : `Participants rated the activity ${f1(fb.overall)} out of 5 overall, and ${Math.round(fb.recommend)}% would recommend it. `) +
+      (fb.overall == null ? 'Participant feedback has not been collected yet. ' : `Participants rated the activity ${f1(fb.overall)} out of 5 overall${fb.recommend == null ? '' : `, and ${Math.round(fb.recommend)}% would recommend it`}. `) +
       (b.recordedLines ? `Actual expenses came to ${peso(b.actual)} against a plan of ${peso(b.estimated)}.` : ''),
     objectives:
       `The activity set out to: ${list(sn.objectives.map((o) => o.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase())))}. ` +
@@ -126,12 +130,12 @@ export function draftSections(sn) {
       `${done ? 'Progress against these is described in the sections that follow.' : 'Results against these will be confirmed once the activity ends.'}`,
     delivery:
       `${sn.sessions.held} of ${sn.sessions.total} sessions were held${sn.sessions.ongoing ? `, with ${sn.sessions.ongoing} under way` : ''}. ` +
-      `${sn.participants.trained} participants attended${att == null ? '' : `, attending ${Math.round(att * 100)}% of the days on average`}.`,
+      `${sn.participants.trained} participants attended${att == null ? '' : `, attending ${Math.round(att * 100)}% of the sessions on average`}.`,
     feedback: fb.overall == null
       ? 'No participant feedback has been recorded yet.'
       : `${fb.responses} answers were collected across ${fb.sessionsRated} sessions (${Math.round((fb.responses / fb.eligible) * 100)}% response rate). ` +
         `The overall satisfaction was ${f1(fb.overall)} out of 5. ` +
-        `By criteria, ${CRITERIA_LABELS.content.toLowerCase()} scored ${f1(fb.criteria.content)}, ${CRITERIA_LABELS.speaker.toLowerCase()} ${f1(fb.criteria.speaker)} and ${CRITERIA_LABELS.venue.toLowerCase()} ${f1(fb.criteria.venue)}. ` +
+        (fb.criteria ? `By criteria, ${list(Object.entries(fb.criteria).map(([k, v]) => `${CRITERIA_LABELS[k].toLowerCase()} scored ${f1(v)}`))}. ` : '') +
         (fb.best ? `The highest-rated session was “${fb.best.title}” (${f1(fb.best.rating)})` : '') +
         (fb.lowest ? ` and the lowest was “${fb.lowest.title}” (${f1(fb.lowest.rating)}).` : '.'),
     budget: b.lines
@@ -141,10 +145,12 @@ export function draftSections(sn) {
           : 'No actual expenses have been recorded yet.')
       : 'No budget lines have been entered for this activity.',
     outputs:
-      `Participants submitted ${sn.outputs.submissions} outputs (${Object.entries(sn.outputs.byType).map(([k, v]) => `${v} ${k.toLowerCase()}${v === 1 ? '' : 's'}`).join(', ')}). ` +
+      (sn.outputs.submissions
+        ? `Participants submitted ${sn.outputs.submissions} outputs (${Object.entries(sn.outputs.byType).map(([k, v]) => `${v} ${k.toLowerCase()}${v === 1 ? '' : 's'}`).join(', ')}). `
+        : 'Participants have not submitted outputs yet. ') +
       `${sn.outputs.reentrySubmitted} reentry plan${sn.outputs.reentrySubmitted === 1 ? ' was' : 's were'} submitted and ${sn.outputs.reentryPending} ${sn.outputs.reentryPending === 1 ? 'is' : 'are'} still pending.`,
     recommendations: [
-      fb.criteria && fb.criteria.venue < fb.criteria.content ? `Improve venue and logistics, which scored lowest (${f1(fb.criteria.venue)}). Check room comfort and sound before each session.` : null,
+      fb.criteria?.venue != null && fb.criteria?.content != null && fb.criteria.venue < fb.criteria.content ?`Improve venue and logistics, which scored lowest (${f1(fb.criteria.venue)}). Check room comfort and sound before each session.` : null,
       fb.lowest && fb.best && fb.best.rating - fb.lowest.rating >= 0.3 ? `Share what worked in “${fb.best.title}” with the facilitators of “${fb.lowest.title}”.` : null,
       sn.outputs.reentryPending ? `Follow up the ${sn.outputs.reentryPending} pending reentry plan${sn.outputs.reentryPending === 1 ? '' : 's'} before certificates are released.` : null,
       b.lines && b.recordedLines < b.lines ? 'Record the remaining actual costs so the final expense report is complete.' : null,

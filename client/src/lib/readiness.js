@@ -1,5 +1,3 @@
-import { AGENCY_ROLES } from '../data/workspaceData';
-
 /** Document types an activity needs before it runs. Uploading one of these in the Documents tab counts. */
 export const REQUIRED_DOC_TYPES = ['Memo', 'Agreement', 'Signed attendance sheet', 'Certificate'];
 
@@ -10,11 +8,11 @@ const pct = (done, total) => (total ? done / total : 0);
  * Each check is worth the same. It updates as sessions, staff, resources, documents,
  * budget lines and feedback forms are added, so it always matches what the tabs show.
  */
-export function computeReadiness({ activity, details, sessions, staffDays, resources, documents, items, feedbackForms }) {
+export function computeReadiness({ activity, details, sessions, staffDays, resources, documents, items, feedbackForms, partnerRoles = [] }) {
   const mine = items.filter((i) => i.activityId === activity.id);
 
   // objectives written, outcomes written, program flow attached, and this agency implementing
-  const planDone = [details.objectives.length > 0, details.outcomes.length > 0, !!details.programFlow, AGENCY_ROLES.some((r) => r.role === 'Implementing')].filter(Boolean).length;
+  const planDone = [details.objectives.length > 0, details.outcomes.length > 0, !!details.programFlow, partnerRoles.some((r) => r.role === 'Implementing')].filter(Boolean).length;
 
   // A session is ready when it has a resource person, a venue and at least one material.
   const readySessions = sessions.filter((s) => s.speaker?.trim() && s.room?.trim() && s.files > 0).length;
