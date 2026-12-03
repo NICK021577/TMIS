@@ -336,4 +336,8 @@ const UserController = {
     },
 }
 
+// Used by the mobile app's sign-up (mobileController.register), which signs the new account in
+UserController.openSession = openSession;
+UserController.issueMobileTokens = issueMobileTokens;
+
 module.exports = UserController;

@@ -63,6 +63,7 @@ const AgencySettingsRoutes = require('./components/router/agencySettingsRouter')
 const PublicRoutes = require('./components/router/publicRouter');
 const PlatformRoutes = require('./components/router/platformRouter');
 const WorkspaceRoutes = require('./components/router/workspaceRouter');
+const MobileRoutes = require('./components/router/mobileRouter');
 const { applyMigrations } = require('./components/utils/migrations');
 
 const app = express();
@@ -73,6 +74,8 @@ app.use(cookieParser());
 // Register your agency (public) sends documents inside the body, so it reads larger bodies; mount it before the 1 MB parser
 app.use('/api/public', PublicRoutes);
 app.use('/api/workspace', WorkspaceRoutes);
+// The participant app sends photos, documents and videos inside the body too
+app.use('/api/mobile', MobileRoutes);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 

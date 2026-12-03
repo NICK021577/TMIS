@@ -117,6 +117,11 @@ const STEPS = [
             await addColumn('group_member', 'silenced', 'boolean not null default false');
         },
     },
+    {
+        name: 'agency: public contact details (participant app)',
+        models: [Agency],
+        run: () => addColumn('agency', 'contact', 'jsonb'),
+    },
 ];
 
 async function applyMigrations({ log = false } = {}) {

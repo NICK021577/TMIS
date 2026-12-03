@@ -12,6 +12,7 @@ REST API for UniFyle (TMIS), built with Express 5 and a Supabase Postgres databa
 - [Users](#users)
 - [Standard resource endpoints](#standard-resource-endpoints)
 - [Resource reference](#resource-reference)
+- [Mobile app (participant) API](#mobile-app-participant-api)
 - [Known limitations](#known-limitations)
 
 ## Getting started
@@ -34,6 +35,7 @@ npm run dev             # starts the API with auto-reload (or: npm start)
 | `PORT` | no | Port to listen on. Default `8000`. |
 | `NODE_ENV` | no | `development` (default) or `production`. In production, error responses hide stack traces and the login cookie is `Secure`. |
 | `SALT` | no | bcrypt cost for password hashing. Default `10`. |
+| `OFFLINE_CHECKIN_HOURS` | no | How long a check-in saved offline on a phone may wait before it is sent. Default `72`. |
 | `ALLOWED_ORIGINS` | no | Comma-separated frontend URLs allowed to call the API with the login cookie (CORS with `credentials: true`). When empty, every origin is allowed, which is only meant for development. |
 
 ### Database
@@ -45,6 +47,7 @@ You do not need to create tables by hand. When the server starts, each model che
 | `npm run db:schema` | Creates any missing tables and brings existing ones up to date, without starting the server. |
 | `npm run db:seed` | Adds starter data. Safe to run again: existing records are left as they are. |
 | `npm run db:setup` | Both of the above. |
+| `npm run db:reset-mobile` | Deletes the participant app's sample activities and the sample participant's records, then seeds them again, so their dates are around today. Stop the server first (the database pooler allows few connections). |
 
 The seed loads the web console's former dummy data (`components/scripts/seedData.js`): the PRRI, DA-BAR and CATC agencies with their built-in roles and default lists, four agency applications, PRRI's partners, funding sources, activities, budget lines and actual costs, calendar plans, participants, invite codes and notifications. These **development-only** accounts are created. Change their passwords or delete them before real use.
 
@@ -57,6 +60,17 @@ The seed loads the web console's former dummy data (`components/scripts/seedData
 | Agency Administrator (DA-BAR) | `rina.mercado@dabar.gov.ph` | `Unifyle-Demo-2026` |
 | Agency Administrator (CATC) | `jmacaraeg@catc.gov.ph` | `Unifyle-Demo-2026` |
 | Participants (mobile app), e.g. | `juan.delacruz@email.com` | `Participant-2026` |
+| Sample participant of the mobile app | `ronaldrichards@gmail.com` | `Participant-2026` |
+| Agency Administrators of the mobile app's sample agencies (MAES, PCA, BFAR, DA-RFO9, WMSU, DOST-IX, ATI-RTC9, LHCB) | see `components/scripts/seedMobile.js` | `Unifyle-Demo-2026` |
+
+The mobile app's sample data (`components/scripts/seedMobile.js`) adds those agencies, 16 activities with sessions, materials (sample PDFs in `uploads/sample-mobile/`), feedback forms, group chats and notifications, all dated around the day you seed. The sample participant is a member of PRRI, MAES, PCA and BFAR, has a pending invitation from DA-BAR and lost access to LHCB. Codes to try in the app:
+
+| Code | What happens |
+|---|---|
+| `WMSU-3XT1`, `DARFO9-4K7Q`, `DOST9-8M2P`, `ATI9-5R6D` | Invitation codes: join that agency (WMSU asks for a participant category). |
+| `OLD-0001` | An expired invitation code. |
+| `PRRI-BW01` | Activity code: registers for an upcoming PRRI activity. |
+| `DOST9-FP04` | Activity code of a full activity. |
 
 The sample application documents are listed but have no file on the server, so opening one answers `404`.
 
@@ -74,6 +88,7 @@ Besides the standard resource endpoints below, the web console uses three featur
 | `/api/workspace/activities/:id` | agency staff; writes follow the person's role **in that activity** (Staffing tab), the Agency Administrator may do everything | `GET /workspace` (everything inside one activity); days, sessions and their materials, staffing, resources, documents, paper attendance sheets, check-ins recorded by staff, feedback forms (with feedback results), reentry reminders, certificate settings, release and files, report versions and sections. Every write answers with the fresh workspace. Code: `controller/activityWorkspaceController.js` |
 | `/api/workspace/files/:kind/:id` | agency staff | a stored file (`material`, `document`, `output`, `reentry`, `certificate`); opens in the browser, `?download=1` downloads it |
 | `/api/workspace/messaging` | agency staff | conversations, one conversation (`GET /:gid`, marks it read), new group, direct message, send, posting rules, silence or remove members, delete. Code: `controller/messagingController.js` |
+| `/api/mobile` | participants (mobile app) | See [Mobile app (participant) API](#mobile-app-participant-api). |
 
 Missing tables are created automatically, but a model change does **not** alter a table that already exists. For that, add a step to `components/utils/migrations.js` (for example `addColumn('agency', 'description', 'text')`). The steps run on every server start and with `npm run db:schema`, and each one is safe to run again, so teammates' databases catch up by themselves.
 
@@ -1327,6 +1342,37 @@ Message · table `message` · Any logged-in user
 | `sent_at` | date-time (ISO 8601) | yes |  |
 | `removed` | boolean | no | default `false` |
 
+## Mobile app (participant) API
+
+Everything the UniFyle participant app (`Unifyle_App`) shows and does. Code: `components/router/mobileRouter.js` and `components/controller/mobileController.js`. Every route except `POST /register` needs `Authorization: Bearer <token>` from `POST /api/users/login` with `"client": "mobile"`. Files (photos, documents, videos) travel in the JSON body as `{ "name": "photo.jpg", "data": "data:image/jpeg;base64,..." }`; this router accepts bodies up to 32 MB (files up to 10 MB, videos up to 20 MB, profile photos up to 5 MB). Errors use the usual shape; `details` carries extra data where noted.
+
+**Finding the server during development.** The app looks for the API by itself: on the computer running Metro (the host in Expo's `hostUri`), on `10.0.2.2` (the Android emulator's name for your computer) and on `localhost`, trying ports 8000, 5000, 3000, 8080 and 4000 until `GET /api/health` answers `{ "status": "OK" }`. Set `EXPO_PUBLIC_API_URL` in the app's `.env` to use a fixed address instead (needed for real builds), or `EXPO_PUBLIC_API_PORT` to try other ports.
+
+| Method | Path | What it does |
+|---|---|---|
+| `POST` | `/api/mobile/register` | Creates a participant account and signs in (same answer as login). Body: `firstName`, `middleName`, `lastName`, `email`, `password` (8+), `contact`, `sex`, `birthDate` (YYYY-MM-DD), `province`, `municipality`. Someone the agency invited by email has a placeholder account; registering claims it. |
+| `GET` | `/api/mobile/state` | The participant and their organizations: `user`, `profile`, `agencies` (active memberships), `pendingAgencies`, `invitations`, `revoked`, `notifications`. |
+| `PUT` | `/api/mobile/profile` | Name, contact, sex, birth date, province, municipality. Answers the state. |
+| `GET` / `PUT` | `/api/mobile/avatar` | The profile photo / set it (`{ file }`) or remove it (`{ remove: true }`). |
+| `PUT` | `/api/mobile/notifications/read` | `{ ids }` marks those read; no body marks all read. |
+| `POST` | `/api/mobile/join` | Redeems an invitation code `{ code, category? }`. When the code has no category, answers `400` with `details: { needsCategory: true, categories: [...] }`. |
+| `POST` | `/api/mobile/invitations/:agencyId/accept` or `/decline` | Answers an invitation from an agency. The invitation notification is then reworded ("You joined …" / "… declined") and marked read. Only the sample data creates invitation notifications; the console does not yet send one when staff invite someone. |
+| `GET` / `DELETE` | `/api/mobile/agencies/:agencyId` | The organization page (profile, contact, stats, activities the participant can see) / leave the organization. |
+| `POST` / `DELETE` | `/api/mobile/agencies/:agencyId/follow` | Subscribe / unsubscribe. |
+| `POST` | `/api/mobile/activities/register` | Registers with an activity code `{ code, activityId? }`. Refuses full, ended and other agencies' activities. |
+| `GET` | `/api/mobile/activities/:id` | One activity: overview, days and sessions, materials, updates and, when registered, the participant's attendance, feedback forms, reentry plan, outputs and certificate. |
+| `GET` | `/api/mobile/submissions?agencyId=` | Feedback, reentry, outputs and certificate per registered activity (one agency, or all without `agencyId`). |
+| `POST` | `/api/mobile/attendance` | Check-in: `{ qr: "<token>-in" }` (the console's session QR) or `{ code, direction? }` (the session's short code), plus `clientId` and `deviceCreatedAt`. A check-in scanned offline is accepted later if it was scanned while the window was open and is sent within `OFFLINE_CHECKIN_HOURS` (default 72) of the scan; older ones are refused with a message asking the participant to have the organizer record the attendance. Sending the same `clientId` twice is safe. |
+| `POST` | `/api/mobile/feedback` | `{ sessionId, answers: { [questionId]: value }, anonymous, clientId }`. Only after the session ends and only for a session the participant checked in to. |
+| `PUT` | `/api/mobile/reentry/:activityId` | Submits the reentry plan `{ values: { summary, timeline, details, expected, support }, document? }`. Drafts stay on the phone. |
+| `POST` / `DELETE` | `/api/mobile/outputs`, `/api/mobile/outputs/:id` | Adds an output `{ activityId, title, kind: "Photo" or "File" or "Video", sessionId?, file, clientId }` / removes one (not after the certificate is released). |
+| `GET` | `/api/mobile/files/:kind/:id` | A file of the participant's: `material`, `output`, `reentry`, `certificate`. |
+| `GET` | `/api/mobile/agencies/:agencyId/messaging` | The participant's chats in that organization (agency-wide group, activity groups, direct messages). |
+| `GET` / `POST` | `/api/mobile/agencies/:agencyId/messaging/:gid`, `.../:gid/messages` | Open a chat (marks it read) / send `{ text }`. |
+| `POST` | `/api/mobile/agencies/:agencyId/messaging/contact` | Starts (or reopens) a direct conversation with the organization's Agency Administrator. |
+
+Certificates follow the console's rules (attendance, feedback, reentry plan and output, as set per activity) and the activity must be over. With automatic release on, an eligible participant gets the certificate the next time the app loads that activity.
+
 ## Known limitations
 
 These are current gaps in the API, not bugs in your client:
@@ -1337,5 +1383,5 @@ These are current gaps in the API, not bugs in your client:
 - **Platform security settings are stored, not enforced.** Password length rules, 2FA, sign-in lockout and session length from Global settings are not applied. There is no rate limiting on login or on `/api/public`.
 - **No password reset by email.** The console's "Forgot password" dialog sends nothing; a Super Admin can reset a password instead.
 - **Files are stored on the server's disk** in `server/uploads/`, not in cloud storage.
-- **Mobile app endpoints** (invite code redemption, profile onboarding, QR attendance, feedback, reentry plans, outputs) are not built yet beyond the standard resource endpoints.
-- **No endpoint for updating a user's name or contact** yet.
+- **Updating a user's name or contact** is only possible for participants, through `PUT /api/mobile/profile`.
+- **The participant app polls** for new chat messages every few seconds while a chat is open; there are no push notifications yet.

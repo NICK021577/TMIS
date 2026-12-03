@@ -18,6 +18,7 @@ const AgencyModel = new Schema({
     brand_color: { type: String, required: true, trim: true, maxlength: 20 },
     description: { type: String, trim: true },
     brand: { type: Schema.Types.Mixed },
+    contact: { type: Schema.Types.Mixed }, // public contact details for the participant app: { website, phone, address, hours, facts }
     welcomed_at: { type: Date },
     created_at: { type: Date, required: true, default: Date.now },
     created_by: { type: Number, integer: true, required: true, ref: 'user' },

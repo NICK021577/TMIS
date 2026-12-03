@@ -16,6 +16,7 @@ const { applyMigrations } = require('../utils/migrations');
 const { findOrCreate, provisionAgency } = require('../utils/provision');
 const { DOC_SLOT } = require('../utils/labels');
 const D = require('./seedData');
+const { seedMobile } = require('./seedMobile');
 
 /**
  * Starter data so the console can be signed in to and every page has something to show. Safe to run again:
@@ -211,6 +212,9 @@ async function main() {
 
     /* Inside activity 1: sessions, staffing, attendance, feedback, plans, outputs, messages (added once) */
     await seedWorkspace({ prri, prriAdmin, activity: activities[D.WORKSPACE.activity] });
+
+    /* The participant app's data: its organizations, activities, and the sample participant (seedMobile.js) */
+    await seedMobile({ superAdmin });
 
     /* Platform audit log (added once) */
     for (const e of D.AUDIT) {
