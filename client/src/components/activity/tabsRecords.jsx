@@ -1,7 +1,7 @@
 import { useConfirm } from '../modals/confirmContext';
 import { useRef, useState } from 'react';
 import { ActionIcon, Avatar, Badge, Button, DataTable, Field, Icon, Modal, Panel, PanelTitle, ProgressBar, Select, Switch, inputCls } from '../ui';
-import { useEditing } from './editContext';
+import { useAccess, useEditing } from './editContext';
 import FeedbackSummary from './FeedbackSummary';
 import FeedbackResponses from './FeedbackResponses';
 import { sessionOrder } from '../../lib/sessions';
@@ -216,10 +216,51 @@ function AddFormModal({ freeDays, forms, dayLabel, onAdd, onClose }) {
 }
 
 /**
+ * The sessions a day's form is asked after, each with its own answers, so it is clear which results belong to which.
+ * A Resource person sees the counts of their own sessions only, as in Summary and Responses.
+ */
+function DaySessions({ list, onView }) {
+  const { ws, staffDays } = useStore();
+  const { user } = useAuth();
+  const access = useAccess();
+  const myName = staffDays.flatMap((d) => d.staff).find((x) => x.email && x.email === user?.email)?.name ?? null;
+  const mine = (s) => (s.speakerUserId != null && s.speakerUserId === user?.id) || (myName && s.speaker === myName);
+
+  if (!list.length) return <p className="mx-5 mb-4 text-xs text-ink-500">No sessions on this day yet, so this form is not asked.</p>;
+  return (
+    <div className="glass-inset mx-5 mb-4 overflow-hidden rounded-2xl">
+      <p className="px-4 pt-3 text-xs text-ink-500">Asked after each of these sessions. Answers are kept separately for every session.</p>
+      <ul className="divide-y divide-[var(--glass-divider)]">
+        {list.map((s) => {
+          const hidden = access.label === 'Resource person' && !mine(s);
+          const count = ws.feedback.responses.filter((r) => r.sessionId === s.id).length;
+          const eligible = ws.feedback.stats[s.id]?.eligible;
+          return (
+            <li key={s.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+              <span className="grid h-7 w-9 flex-shrink-0 place-items-center rounded-lg bg-brand-100 text-[11px] font-medium text-brand-700">{s.period}</span>
+              <span className="min-w-0 flex-1">
+                <strong className="block truncate text-[13px] font-medium text-ink-950">{s.title}</strong>
+                <small className="block truncate text-xs text-ink-500">{s.speaker || 'No resource person yet'}</small>
+              </span>
+              {!hidden && (
+                <>
+                  <span className="text-xs tabular-nums text-ink-600">{count ? `${count}${eligible ? ` of ${eligible}` : ''} answered` : 'No responses yet'}</span>
+                  <Button variant="ghost" size="sm" iconRight="arrow" disabled={!count} onClick={() => onView(s.id)}>View results</Button>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/**
  * FeedbackForm — one form per day of the activity. The day's form is sent after each session of that day, so
  * participants rate every session on its own. A new form starts blank unless you choose to copy one.
  */
-function FeedbackForm({ notify }) {
+function FeedbackForm({ notify, onView }) {
   const editing = useEditing();
   const confirm = useConfirm();
   const { staffDays, sessions, feedbackForms: forms, setFeedbackForms: setForms } = useStore();
@@ -264,7 +305,7 @@ function FeedbackForm({ notify }) {
                     {options.map((d) => <option key={d.n} value={d.n}>{dayLabel(d)}</option>)}
                   </select>
                   <p className="mt-1 truncate pl-1 text-xs text-ink-500">
-                    {f.questions.length} question{f.questions.length === 1 ? '' : 's'} · {daySessions.length ? `Sent after ${daySessions.length} session${daySessions.length === 1 ? '' : 's'}: ${daySessions.map((s) => s.title).join(', ')}` : 'No sessions on this day yet'}
+                    {f.questions.length} question{f.questions.length === 1 ? '' : 's'} · {daySessions.length} session{daySessions.length === 1 ? '' : 's'}
                   </p>
                 </div>
               </div>
@@ -273,6 +314,7 @@ function FeedbackForm({ notify }) {
                 <ActionIcon icon="trash" tone="danger" label="Remove this form" disabled={!editing} onClick={() => removeForm(f)} />
               </div>
             </div>
+            <DaySessions list={daySessions} onView={onView} />
             <ol className="space-y-3 px-5 pb-5">
               {f.questions.map((q, i) => (
                 <li key={q.key ?? q.id} className="glass-inset rounded-2xl p-4">
@@ -349,12 +391,13 @@ function FeedbackForm({ notify }) {
 
 export function FeedbackTab({ notify }) {
   const [view, setView] = useState('summary');
+  const [focus, setFocus] = useState(null); // the session picked on the form tab, to open its answers
   return (
     <div className="space-y-4">
-      <Pills value={view} onChange={setView} options={[{ id: 'summary', label: 'Summary' }, { id: 'responses', label: 'Responses and ratings' }, { id: 'form', label: 'Feedback form' }]} />
+      <Pills value={view} onChange={(v) => { setFocus(null); setView(v); }} options={[{ id: 'summary', label: 'Summary' }, { id: 'responses', label: 'Responses and ratings' }, { id: 'form', label: 'Feedback form' }]} />
       {view === 'summary' && <FeedbackSummary />}
-      {view === 'responses' && <FeedbackResponses notify={notify} />}
-      {view === 'form' && <FeedbackForm notify={notify} />}
+      {view === 'responses' && <FeedbackResponses notify={notify} initialSession={focus} />}
+      {view === 'form' && <FeedbackForm notify={notify} onView={(id) => { setFocus(id); setView('responses'); }} />}
     </div>
   );
 }
@@ -686,7 +729,7 @@ export function CertificatesTab({ activity, notify }) {
       )}
 
       <Panel>
-        <PanelTitle title="Certificate rules" subtitle="Set once per activity. Participants see their progress in Plans & certs on the mobile app." />
+        <PanelTitle title="Certificate rules" subtitle="Set once per activity. Participants see their progress in To-do on the mobile app." />
         <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
           <label className="flex items-center gap-3 text-[13px] text-ink-600">
             Minimum attendance

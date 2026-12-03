@@ -30,7 +30,6 @@ const Invitation = require('../models/invitationModel');
 const InvitationRedemption = require('../models/invitationRedemptionModel');
 const Notification = require('../models/notificationModel');
 const MessageGroup = require('../models/messageGroupModel');
-const GroupMember = require('../models/groupMemberModel');
 const Message = require('../models/messageModel');
 const { HTTP_STATUS } = require('../config/constants');
 const { SALT } = require('../config/config');
@@ -40,6 +39,7 @@ const { AGENCY_TYPE_LABEL, PARTNER_ROLE_LABEL } = require('../utils/labels');
 const { isoDate, shortDate, clock, relativeTime, fullName } = require('../utils/format');
 const { saveUpload, sendUpload, removeUpload, formatSize } = require('../utils/files');
 const { completedSessionIds, feedbackProgress } = require('../utils/attendance');
+const { joinActivityGroups } = require('../utils/messaging');
 const UserController = require('./userController');
 
 /**
@@ -801,16 +801,6 @@ async function notifyAdmins(agencyId, title, body, link) {
     if (!admin) return;
     const admins = await AgencyMembership.find({ agency_id: agencyId, role_id: admin.id, status: 'active' });
     if (admins.length) await Notification.insertMany(admins.map((m) => ({ agency_id: agencyId, user_id: m.user_id, title, body, link, created_at: new Date() })));
-}
-
-/** Adds the participant to the activity's message groups (the console adds registered people when a group is made). */
-async function joinActivityGroups(activity, userId) {
-    const groups = await MessageGroup.find({ activity_id: activity.id, scope: 'activity', archived: false });
-    for (const g of groups) {
-        if (!(await GroupMember.exists({ group_id: g.id, user_id: userId }))) {
-            await GroupMember.create({ agency_id: activity.agency_id, group_id: g.id, user_id: userId, muted: false, is_admin: false, silenced: false, joined_at: new Date() });
-        }
-    }
 }
 
 function profileFields(b) {

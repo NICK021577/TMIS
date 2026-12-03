@@ -146,7 +146,7 @@ function Invitations({ notify }) {
   const confirm = useConfirm();
   const [generating, setGenerating] = useState(false);
 
-  const copy = async (i) => notify?.((await copyText(`https://unifyle.app/join/${i.code}`)) ? `Link for ${i.code} copied` : 'Could not copy the link');
+  const copy = async (i) => notify?.((await copyText(i.code)) ? `${i.code} copied. Participants type it in the app.` : 'Could not copy the code');
   const revoke = async (i) => {
     if (await confirm({ tone: 'danger', title: `Revoke ${i.code}?`, message: 'The code stops working right away. People who already joined keep their account.', confirmLabel: 'Revoke invitation' })) {
       setInvites((l) => l.filter((x) => x.id !== i.id));
@@ -172,7 +172,7 @@ function Invitations({ notify }) {
       key: 'actions', label: 'Actions', className: 'text-right',
       render: (i) => (
         <div className="flex justify-start gap-0.5">
-          <ActionIcon icon="link" tone="brand" label="Copy invite link" onClick={() => copy(i)} />
+          <ActionIcon icon="link" tone="brand" label="Copy invite code" onClick={() => copy(i)} />
           <ActionIcon icon="trash" tone="danger" label="Revoke invitation" onClick={() => revoke(i)} />
         </div>
       ),

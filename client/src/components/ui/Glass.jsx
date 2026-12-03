@@ -141,8 +141,9 @@ export function FolderTabs({ tabs, value, onChange, className = '', children }) 
           const id = typeof t === 'string' ? t : t.id;
           const label = typeof t === 'string' ? t : t.label;
           const active = id === value;
-          // How much brand colour a closed tab holds: lighter on the left, deeper to the right.
-          const shade = 30 + Math.round((i / Math.max(tabs.length - 1, 1)) * 52);
+          // How much brand colour a closed tab holds: lighter on the left, deeper to the right, but always
+          // light enough that every tab keeps the same dark text.
+          const shade = 22 + Math.round((i / Math.max(tabs.length - 1, 1)) * 24);
           return (
             <button
               key={id}
@@ -152,7 +153,7 @@ export function FolderTabs({ tabs, value, onChange, className = '', children }) 
               className={`folder-tab ${i === 0 ? 'folder-tab-first' : ''}`}
               style={{
                 '--tab-fill': active ? 'var(--folder-fill)' : `color-mix(in srgb, var(--color-brand-600) ${shade}%, white)`,
-                '--tab-ink': active ? 'var(--color-brand-900)' : shade >= 58 ? '#fff' : 'var(--color-brand-950)',
+                '--tab-ink': 'var(--color-brand-950)',
                 // Each tab tucks under the one on its left; the open one sits on top of all.
                 zIndex: active ? tabs.length + 1 : tabs.length - i,
               }}

@@ -29,7 +29,7 @@ const { PARTICIPANT_ROLE } = require('../utils/workspace');
 const { RESOURCE_TYPE, RESOURCE_TYPE_LABEL } = require('../utils/labels');
 const { isoDate, shortDate, clock, fullName } = require('../utils/format');
 const { saveUpload, sendUpload, removeUpload, formatSize } = require('../utils/files');
-const { feedbackProgress } = require('../utils/attendance');
+const { completedSessionIds, feedbackProgress } = require('../utils/attendance');
 
 /**
  * Inside one activity (the activity workspace of the web console): days, sessions and their materials, staffing,
@@ -269,7 +269,8 @@ function feedbackOf({ sessions, dayOfDate, feedbacks, answers, questions, attend
             }
         }
         const avg = (xs) => (xs.length ? Math.round((xs.reduce((x, y) => x + y, 0) / xs.length) * 100) / 100 : null);
-        const eligible = (attendeesOf[s.id]?.size || registered) || list.length;
+        // with no attendance recorded at all, everyone registered is counted
+        const eligible = attendeesOf[s.id] ? attendeesOf[s.id].size : registered;
         stats[s.id] = {
             eligible: Math.max(eligible, list.length),
             dist,
@@ -449,8 +450,16 @@ async function loadWorkspace(ctx, activityId) {
     }));
 
     /* feedback */
+    // who can answer for each session: those who completed it (checked in and out)
     const attendeesOf = {};
-    for (const a of attendance) if (a.direction === 'in') (attendeesOf[a.session_id] ??= new Set()).add(a.user_id);
+    for (const [userId, records] of Object.entries(byKey(attendance, 'user_id'))) {
+        const completed = completedSessionIds(sessionRows, records);
+        for (const a of records) {
+            if (a.direction !== 'in') continue;
+            const set = (attendeesOf[a.session_id] ??= new Set());
+            if (completed.has(a.session_id)) set.add(userId);
+        }
+    }
     const live = questions.filter((q) => !q.archived);
     const formDates = [...new Set([...(activity.details?.feedbackForms ?? []), ...live.map((q) => isoDate(q.form_date)).filter(Boolean)])];
     const feedbackForms = formDates.filter((date) => dayOfDate[date]).sort().map((date) => ({

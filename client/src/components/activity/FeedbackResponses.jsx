@@ -95,7 +95,7 @@ const SessionTag = ({ s }) => (
   </span>
 );
 
-export default function FeedbackResponses({ notify }) {
+export default function FeedbackResponses({ notify, initialSession = null }) {
   const { sessions, staffDays, ws } = useStore();
   const { user } = useAuth();
   const access = useAccess();
@@ -111,12 +111,12 @@ export default function FeedbackResponses({ notify }) {
   const allowed = limited ? ordered.filter((s) => mineIds.has(s.id)) : ordered;
 
   const [day, setDay] = useState('all');
-  const [scope, setScope] = useState('all');          // 'all', 'mine' or a session id
+  const [scope, setScope] = useState(initialSession ? String(initialSession) : 'all'); // 'all', 'mine' or a session id
   const [rating, setRating] = useState('any');
   const [query, setQuery] = useState('');
   const [view, setView] = useState('table');
   const [open, setOpen] = useState(null);             // response shown in the window
-  const [expanded, setExpanded] = useState(() => new Set());
+  const [expanded, setExpanded] = useState(() => new Set(initialSession ? [initialSession] : []));
 
   // the questions asked on a day, including ones later removed from the form (their answers are kept)
   const formOf = (d) => ws.feedback.questions.filter((q) => q.day === d);

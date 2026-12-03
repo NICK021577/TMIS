@@ -81,7 +81,7 @@ export function OverviewTab({ activity, goTab, notify }) {
   };
   const actions = [
     { icon: 'scan', label: 'Open attendance', run: () => goTab('attendance') },
-    { icon: 'link', label: 'Invite participants', run: async () => notify?.((await copyText(`https://unifyle.app/join/${ws.joinCode}`)) ? `Invitation link copied. Join code: ${ws.joinCode}` : 'Could not copy the link') },
+    { icon: 'link', label: 'Copy activity code', run: async () => notify?.((await copyText(ws.joinCode)) ? `Activity code ${ws.joinCode} copied. Participants type it in the app to register.` : `Activity code: ${ws.joinCode}`) },
     { icon: 'file', label: 'Generate report', run: report },
   ];
 

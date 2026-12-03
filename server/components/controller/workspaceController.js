@@ -31,6 +31,7 @@ const FeedbackAnswer = require('../models/feedbackAnswerModel');
 const ReentryPlan = require('../models/reentryPlanModel');
 const AgencyFollower = require('../models/agencyFollowerModel');
 const Certificate = require('../models/certificateModel');
+const { joinActivityGroups } = require('../utils/messaging');
 const Document = require('../models/documentModel');
 const Resource = require('../models/resourceModel');
 const DocumentType = require('../models/documentTypeModel');
@@ -897,6 +898,7 @@ const WorkspaceController = {
         }
         if (activity && !(await Registration.exists({ activity_id: activity.id, user_id: user.id }))) {
             await Registration.create({ agency_id: ctx.agencyId, activity_id: activity.id, user_id: user.id, status: 'registered', registered_at: new Date(), created_by: ctx.userId });
+            await joinActivityGroups(activity, user.id);
         }
         if (result === 'invited') await audit(ctx, 'participant.invited', 'user', email, activity ? `Activity: ${activity.title}` : null);
         return { result };

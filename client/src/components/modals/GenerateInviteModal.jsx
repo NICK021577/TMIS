@@ -16,8 +16,8 @@ export default function GenerateInviteModal({ onClose, notify }) {
 
   const create = async () => {
     setInvites([{ id: Date.now(), code, category: cat, expires: exp, limit: Number(limit), used: 0 }, ...invites]);
-    const copied = await copyText(`https://unifyle.app/join/${code}`);
-    notify?.(copied ? `Invitation ${code} created and link copied` : `Invitation ${code} created`);
+    const copied = await copyText(code);
+    notify?.(copied ? `Invitation ${code} created and copied` : `Invitation ${code} created`);
     onClose();
   };
 
@@ -27,7 +27,7 @@ export default function GenerateInviteModal({ onClose, notify }) {
       subtitle="A code participants enter in the mobile app to join PRRI"
       onClose={onClose}
       width={480}
-      footer={<><span /><div className="flex gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!ok} onClick={create}>Generate and copy link</Button></div></>}
+      footer={<><span /><div className="flex gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!ok} onClick={create}>Generate and copy code</Button></div></>}
     >
       <div className="space-y-4 pb-2">
         <div className="glass-inset flex items-center justify-between rounded-2xl px-4 py-3">
