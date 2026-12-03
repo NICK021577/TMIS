@@ -133,6 +133,8 @@ async function loadProfile(agency) {
             name: agency.name, shortName: agency.short_name, mission: agency.mission ?? '', vision: agency.vision ?? '',
             values: values.join('; '), mandate: agency.mandate ?? '', description: agency.description ?? '',
             region: agency.region, contact: agency.contact_email ?? '',
+            // shown on the public page and on the participant app's Contact tab
+            website: agency.contact?.website ?? '', phone: agency.contact?.phone ?? '', address: agency.contact?.address ?? '', officeHours: agency.contact?.hours ?? '',
         },
         brand: agency.brand ?? null,
         logo: agency.logo_url ?? null,
@@ -583,10 +585,18 @@ const WorkspaceController = {
         }
     },
 
-    /* Settings → Agency profile:  PUT /profile { name, mission, vision, values: 'A; B', mandate, description } */
+    /* Settings → Agency profile:  PUT /profile { name, mission, vision, values: 'A; B', mandate, description,
+       contact (email), website, phone, address, officeHours } */
     updateProfile: handler(async (ctx, b) => {
         const name = text(b.name, { max: 255, required: true, label: 'Agency name' });
-        if (name !== (await Agency.findById(ctx.agencyId)).name && await Agency.exists({ name })) {
+        const agency = await Agency.findById(ctx.agencyId);
+        const contactEmail = b.contact === undefined ? agency.contact_email : text(b.contact, { max: 255, label: 'Contact email' }).toLowerCase() || null;
+        if (contactEmail && !EMAIL_PATTERN.test(contactEmail)) throw new AppError('Enter a valid contact email address.', HTTP_STATUS.BAD_REQUEST);
+        const contact = { ...(agency.contact ?? {}) };
+        for (const [field, key, label] of [['website', 'website', 'Website'], ['phone', 'phone', 'Phone number'], ['address', 'address', 'Address'], ['officeHours', 'hours', 'Office hours']]) {
+            if (b[field] !== undefined) contact[key] = text(b[field], { max: 255, label });
+        }
+        if (name !== agency.name && await Agency.exists({ name })) {
             throw new AppError('Another agency already uses this name.', HTTP_STATUS.CONFLICT);
         }
         await Agency.findByIdAndUpdate(ctx.agencyId, {
@@ -596,6 +606,8 @@ const WorkspaceController = {
             mandate: text(b.mandate, { max: 5000 }) || null,
             description: text(b.description, { max: 5000 }) || null,
             values: String(b.values ?? '').split(';').map((v) => v.trim()).filter(Boolean),
+            contact_email: contactEmail,
+            contact,
             updated_by: ctx.userId,
         });
         // keep the agency's own partner entry named like the agency

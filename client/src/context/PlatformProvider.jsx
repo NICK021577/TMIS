@@ -39,13 +39,13 @@ export function PlatformProvider({ children, notify }) {
   const decideApplication = useCallback((app, status, reason) => run(
     () => api(`/platform/applications/${app.id}`, { method: 'PATCH', body: { status, reason } }),
     status === 'Approved'
-      ? { title: `${app.acronym} workspace created`, subtitle: `Share these sign-in details with ${contactName(app)}, the first Agency Administrator` }
+      ? { title: `${app.acronym} workspace created`, subtitle: `Share these sign-in details with ${contactName(app)}, the first Agency Administrator`, name: contactName(app), agency: app.agency, template: state?.settings?.emails?.approved }
       : status === 'Rejected' ? 'Application rejected' : `Marked ${status}`,
   ).then((ok) => {
     // An administrator who already had an account keeps their password, so there is nothing to show
     if (ok && status === 'Approved') notify?.(`${app.agency} approved`);
     return ok;
-  }), [run, notify]);
+  }), [run, notify, state]);
 
   const createAgency = useCallback((name, type, acronym, region) => run(
     () => api('/platform/agencies', { method: 'POST', body: { name, type, acronym, region } }),
@@ -126,7 +126,7 @@ export function PlatformProvider({ children, notify }) {
     <PlatformContext.Provider value={value}>
       {children}
       {credentials && (
-        <CredentialsModal email={credentials.email} password={credentials.password} title={credentials.title} subtitle={credentials.subtitle} onClose={() => setCredentials(null)} />
+        <CredentialsModal email={credentials.email} password={credentials.password} title={credentials.title} subtitle={credentials.subtitle} name={credentials.name} agency={credentials.agency} template={credentials.template} onClose={() => setCredentials(null)} />
       )}
     </PlatformContext.Provider>
   );

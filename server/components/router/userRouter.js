@@ -11,6 +11,7 @@ router.post('/refresh', UserController.refreshToken);   // mobile: new access + 
 
 // logged-in users (keep these above '/:id')
 router.get('/me', authentication, UserController.getSession);          // web console: role, agency, menus
+router.put('/me', authentication, UserController.updateMe);            // a person's own name and number
 router.get('/verify', authentication, UserController.verifyUser);      // any client: is this token valid, and whose is it
 router.post('/logout-all', authentication, UserController.logoutAll);  // ends every session of this person
 router.post('/change-password', authentication, UserController.changePassword);

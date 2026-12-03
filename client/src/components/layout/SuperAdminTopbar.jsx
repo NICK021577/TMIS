@@ -11,6 +11,7 @@ const PAGES = {
   users:         ['Management', 'Users & access'],
   settings:      ['Management', 'Global settings'],
   audit:         ['Governance', 'Audit log'],
+  profile:       ['Account', 'My profile'],
 };
 
 export function SuperAdminTopbar({ onMenu }) {

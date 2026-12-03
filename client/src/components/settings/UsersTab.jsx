@@ -1,3 +1,5 @@
+import { welcomeEmail } from '../../lib/welcomeEmail';
+import { useStore } from '../../hooks/useStore';
 import { useCallback, useEffect, useState } from 'react';
 import { useConfirm } from '../modals/confirmContext';
 import { ActionIcon, Avatar, Badge, Button, Callout, Cell, DataTable, Drawer, Field, Icon, Modal, Panel, PanelTitle, Switch, inputCls } from '../ui';
@@ -34,10 +36,12 @@ function AddUserDrawer({ roles, onClose, onAdd }) {
 
 /** Shown once: the temporary password cannot be read again after this window closes. */
 /** Shows a new account's sign-in details once. Also used by the platform console (approved applications, password resets). */
-export function CredentialsModal({ email, password, onClose, title = 'Account created', subtitle = 'Share these sign-in details with the person' }) {
+export function CredentialsModal({ email, password, onClose, title = 'Account created', subtitle = 'Share these sign-in details with the person', name, agency, template }) {
   const [copied, setCopied] = useState(false);
+  const [mailCopied, setMailCopied] = useState(false);
+  const mail = welcomeEmail({ template, email, password, name, agency });
   return (
-    <Modal title={title} subtitle={subtitle} onClose={onClose} width={480}
+    <Modal title={title} subtitle={subtitle} onClose={onClose} width={560}
       footer={<><span /><Button onClick={onClose}>Done</Button></>}>
       <div className="space-y-4 pb-2">
         <dl className="glass-inset space-y-3 rounded-2xl p-4 text-[13px]">
@@ -46,6 +50,22 @@ export function CredentialsModal({ email, password, onClose, title = 'Account cr
             <Button size="sm" variant="secondary" onClick={async () => { setCopied(await copyText(password)); }}>{copied ? 'Copied' : 'Copy'}</Button></dd></div>
         </dl>
         <Callout tone="warn" icon="lock">This password is shown only now and is not stored anywhere you can read it. They will be asked to choose their own password when they first sign in.</Callout>
+        <section aria-label="Email draft" className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-ink-600">Email draft. UniFyle does not send email yet, so send this yourself.</span>
+            <span className="flex gap-2">
+              <Button size="sm" variant="secondary" onClick={async () => setMailCopied(await copyText(`To: ${email}\nSubject: ${mail.subject}\n\n${mail.body}`))}>{mailCopied ? 'Email copied' : 'Copy email'}</Button>
+              <Button size="sm" variant="ghost" onClick={() => { window.location.href = mail.href; }}>Open in mail app</Button>
+            </span>
+          </div>
+          <div className="overflow-hidden rounded-2xl border border-ink-200 bg-white">
+            <div className="border-b border-ink-100 bg-ink-100/50 px-4 py-2.5">
+              <small className="block text-[11px] text-ink-500">To: {email}</small>
+              <strong className="text-[13px] font-medium text-ink-950">{mail.subject}</strong>
+            </div>
+            <p className="max-h-52 overflow-y-auto whitespace-pre-wrap px-4 py-3 text-xs leading-relaxed text-ink-800">{mail.body}</p>
+          </div>
+        </section>
       </div>
     </Modal>
   );
@@ -98,6 +118,7 @@ export default function UsersTab({ readOnly, notify }) {
   const [menuFor, setMenuFor] = useState(null);
   const [created, setCreated] = useState(null);     // { email, password }
   const confirm = useConfirm();
+  const { profile } = useStore();
 
   const load = useCallback(async () => {
     setState('loading');
@@ -118,7 +139,7 @@ export default function UsersTab({ readOnly, notify }) {
     const res = await api('/agency/users', { method: 'POST', body: f });
     setUsers(res.users);
     setAdding(false);
-    if (res.tempPassword) setCreated({ email: f.email.toLowerCase(), password: res.tempPassword });
+    if (res.tempPassword) setCreated({ email: f.email.toLowerCase(), password: res.tempPassword, name: f.firstName });
     else notify?.(`${f.email} already has an account and was added to your agency`);
   };
   const changeRole = (u, roleId) => change(() => api(`/agency/users/${u.id}`, { method: 'PATCH', body: { roleId } }), `${u.name} is now ${roles.find((r) => r.id === roleId)?.name}`);
@@ -180,7 +201,7 @@ export default function UsersTab({ readOnly, notify }) {
       {state === 'ready' && <DataTable columns={columns} rows={users} />}
       {menuPerson && <MenusDrawer person={menuPerson} role={roles.find((r) => r.id === menuPerson.roleId)} onClose={() => setMenuFor(null)} onChange={setOverride} />}
       {adding && <AddUserDrawer roles={roles} onClose={() => setAdding(false)} onAdd={add} />}
-      {created && <CredentialsModal email={created.email} password={created.password} onClose={() => setCreated(null)} />}
+      {created && <CredentialsModal email={created.email} password={created.password} name={created.name} agency={profile.name} onClose={() => setCreated(null)} />}
     </Panel>
   );
 }

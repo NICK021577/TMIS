@@ -37,6 +37,9 @@ export default function AccountMenu({ links = [], compact = false }) {
               <span className="min-w-0"><strong className="block truncate text-[13px] font-medium text-ink-950">{user?.name}</strong><small className="block truncate text-xs text-ink-500">{user?.email ?? user?.role}</small></span>
             </div>
             <div className="my-1 border-t border-[var(--glass-divider)]" />
+            <button onClick={() => { close(); navigate(user?.role === 'Super Admin' ? '/platform/profile' : '/profile'); }} className={item}>
+              <Icon name="users" size={16} className="text-ink-600" />My profile
+            </button>
             {links.map((l) => (
               <button key={l.to} onClick={() => { close(); navigate(l.to); }} className={item}>
                 <Icon name={l.icon} size={16} className="text-ink-600" />{l.label}

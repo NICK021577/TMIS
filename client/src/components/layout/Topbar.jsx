@@ -16,6 +16,7 @@ const ROUTES = {
   messaging:    ['Administration', 'Messaging'],
   about:        ['Administration', 'About agency'],
   settings:     ['Administration', 'Agency settings'],
+  profile:      ['Account', 'My profile'],
 };
 
 /**

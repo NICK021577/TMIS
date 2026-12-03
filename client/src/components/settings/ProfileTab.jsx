@@ -4,6 +4,7 @@ import { useStore } from '../../hooks/useStore';
 import { SaveBar } from './SettingsKit';
 
 const MAX_SHORT = 10;
+const CONTACT = [['contact', 'Email'], ['phone', 'Phone'], ['website', 'Website'], ['address', 'Address'], ['officeHours', 'Office hours']];
 
 /** How the profile reads on the About page and the participant About tab. */
 function ProfilePreview({ profile }) {
@@ -37,6 +38,12 @@ function ProfilePreview({ profile }) {
       )}
       <h3 className="mb-1 mt-5 text-xs text-ink-400">Mandate / About</h3>
       <p className="text-[13px] leading-relaxed text-ink-700">{profile.mandate || '—'}</p>
+      <h3 className="mb-1 mt-5 text-xs text-ink-400">Contact</h3>
+      <dl className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+        {CONTACT.map(([key, label]) => (
+          <div key={key} className="flex gap-2 text-[13px]"><dt className="w-24 flex-shrink-0 text-ink-500">{label}</dt><dd className="min-w-0 break-words text-ink-800">{profile[key] || <span className="text-ink-400">Not filled in</span>}</dd></div>
+        ))}
+      </dl>
     </div>
   );
 }
@@ -91,6 +98,17 @@ export default function ProfileTab({ readOnly, notify }) {
         </div>
         <Field label="Core values" hint="Separate with semicolons"><input className={inputCls} value={f.values} onChange={(e) => set({ values: e.target.value })} /></Field>
         <Field label="Mandate / About"><textarea rows={3} className={textareaCls} value={f.mandate} onChange={(e) => set({ mandate: e.target.value })} /></Field>
+        <fieldset className="space-y-4 border-t border-[var(--glass-divider)] pt-4">
+          <legend className="sr-only">Contact details</legend>
+          <p className="text-xs text-ink-500">Contact details are public: participants see them on the app’s Contact tab. Fill in only what your agency has approved for publishing; empty ones are not shown.</p>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Field label="Contact email"><input type="email" className={inputCls} value={f.contact ?? ''} onChange={(e) => set({ contact: e.target.value })} placeholder="info@agency.gov.ph" /></Field>
+            <Field label="Phone"><input className={inputCls} value={f.phone ?? ''} onChange={(e) => set({ phone: e.target.value })} /></Field>
+            <Field label="Website"><input className={inputCls} value={f.website ?? ''} onChange={(e) => set({ website: e.target.value })} /></Field>
+            <Field label="Office hours"><input className={inputCls} value={f.officeHours ?? ''} onChange={(e) => set({ officeHours: e.target.value })} placeholder="e.g. Monday to Friday, 8 AM to 5 PM" /></Field>
+          </div>
+          <Field label="Office address"><input className={inputCls} value={f.address ?? ''} onChange={(e) => set({ address: e.target.value })} /></Field>
+        </fieldset>
       </div>
 
       <SaveBar dirty={dirty} canSave={!!f.name.trim() && !!f.shortName.trim()} label="Save profile" onDiscard={cancel} onSave={save} />

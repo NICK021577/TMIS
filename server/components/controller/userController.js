@@ -270,6 +270,29 @@ const UserController = {
         }
     },
 
+    // PUT /api/users/me  { firstName, middleName, lastName, contact }  - a person edits their own name and number
+    updateMe: async (request, response, next) => {
+        try {
+            const b = request.body || {};
+            const value = (v, label, required) => {
+                const t = String(v ?? '').trim();
+                if (required && !t) throw new AppError(`${label} is required`, HTTP_STATUS.BAD_REQUEST);
+                if (t.length > 100) throw new AppError(`${label} must be at most 100 characters`, HTTP_STATUS.BAD_REQUEST);
+                return t || null;
+            };
+            await User.findByIdAndUpdate(request.user.id, {
+                first_name: value(b.firstName, 'First name', true),
+                middle_name: value(b.middleName, 'Middle name'),
+                last_name: value(b.lastName, 'Last name', true),
+                contact: value(b.contact, 'Contact number'),
+            });
+            const user = await User.findById(request.user.id);
+            response.status(HTTP_STATUS.OK).json({ message: 'Profile saved', session: await sessionOf(user) });
+        } catch (error) {
+            next(error);
+        }
+    },
+
     // POST /api/users/change-password  { current, next }  - also clears a temporary password
     changePassword: async (request, response, next) => {
         try {

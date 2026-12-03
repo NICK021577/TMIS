@@ -13,6 +13,7 @@ import Login from './components/pages/Guest/Login';
 // Public
 import AgencyPage from './components/pages/Public/AgencyPage';
 import VerifyCertificate from './components/pages/Public/VerifyCertificate';
+import MyProfile from './components/pages/Account/MyProfile';
 
 // Admin pages (stubbed — to be built out)
 import Dashboard    from './components/pages/Admin/Dashboard';
@@ -75,6 +76,7 @@ function AppRoutes() {
           <Route path="/messaging"    element={<Messaging notify={notify} />} />
           <Route path="/about"        element={<AboutAgency notify={notify} />} />
           <Route path="/settings"     element={<Settings notify={notify} />} />
+          <Route path="/profile"      element={<MyProfile />} />
         </Route>
 
         {/* ── Super Admin ── */}
@@ -85,6 +87,7 @@ function AppRoutes() {
           <Route path="users"         element={<PlatformUsers />} />
           <Route path="settings"      element={<GlobalSettings />} />
           <Route path="audit"         element={<AuditLog />} />
+          <Route path="profile"       element={<MyProfile />} />
         </Route>
         <Route path="/register-agency"  element={<RegisterAgency notify={notify} />} />
 
