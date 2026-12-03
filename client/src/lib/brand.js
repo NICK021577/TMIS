@@ -18,7 +18,18 @@ export const SHADE_MIN = 28;
 export const SHADE_MAX = 57;
 export const clampShade = (l) => Math.min(SHADE_MAX, Math.max(SHADE_MIN, l));
 
-const hsl = (h, s, l) => `hsl(${Math.round(h)} ${Math.round(s)}% ${Math.round(Math.min(98, Math.max(8, l)))}%)`;
+export const DEFAULT_BRAND = { preset: 'unifyle', ...BRAND_PRESETS[0], tint: false };
+
+/**
+ * A stored brand record can lack the web colour (for example, only the mobile app's colours were saved).
+ * Without h, s and l the CSS colours are invalid and brand backgrounds turn see-through, so use the default look.
+ */
+export function completeBrand(saved) {
+  if ([saved?.h, saved?.s, saved?.l].every(Number.isFinite)) return saved;
+  return { ...saved, ...DEFAULT_BRAND, tint: !!saved?.tint };
+}
+
+const hsl = (h, s, l) =>`hsl(${Math.round(h)} ${Math.round(s)}% ${Math.round(Math.min(98, Math.max(8, l)))}%)`;
 
 /** 7-step palette from lightest to darkest, used for the live preview */
 export function scale(brand) {

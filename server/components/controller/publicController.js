@@ -2,6 +2,9 @@ const fs = require('fs/promises');
 const Agency = require('../models/agencyModel');
 const AgencyApplication = require('../models/agencyApplicationModel');
 const ApplicationDocument = require('../models/applicationDocumentModel');
+const Activity = require('../models/activityModel');
+const Certificate = require('../models/certificateModel');
+const User = require('../models/userModel');
 const { HTTP_STATUS } = require('../config/constants');
 const { AppError } = require('../middleware/errorHandler');
 const { AGENCY_TYPE, DOC_SLOT, OPEN_APPLICATION } = require('../utils/labels');
@@ -32,7 +35,47 @@ function requiredSlots(type, email) {
 
 const reference = (app) => `APP-${new Date(app.submitted_at).getFullYear()}-${String(app.id).padStart(4, '0')}`;
 
+/** Certificate numbers can be guessed, so checks are limited: 20 per address per 10 minutes. */
+const checks = new Map();
+function limit(address) {
+    const now = Date.now();
+    const recent = (checks.get(address) ?? []).filter((t) => now - t < 10 * 60 * 1000);
+    if (recent.length >= 20) throw new AppError('Too many checks. Try again in a few minutes.', 429);
+    checks.set(address, [...recent, now]);
+}
+
 const PublicController = {
+
+    /**
+     * POST /api/public/certificates/verify  { number, lastName }
+     * Confirms a certificate for someone holding it. Both must match, so a number alone reveals no name.
+     */
+    verifyCertificate: async (request, response, next) => {
+        try {
+            limit(request.ip);
+            const number = String(request.body?.number ?? '').trim().slice(0, 64);
+            const lastName = String(request.body?.lastName ?? '').trim().toLowerCase().slice(0, 100);
+            if (!number || !lastName) throw new AppError('Enter the certificate number and the last name.', HTTP_STATUS.BAD_REQUEST);
+
+            const cert = await Certificate.findOne({ certificate_no: number });
+            const holder = cert ? await User.findById(cert.user_id) : null;
+            if (!cert || cert.status === 'eligible' || !holder || holder.last_name.trim().toLowerCase() !== lastName) {
+                return response.status(HTTP_STATUS.OK).json({ found: false });
+            }
+            const [activity, agency] = await Promise.all([Activity.findById(cert.activity_id), Agency.findById(cert.agency_id)]);
+            response.status(HTTP_STATUS.OK).json({
+                found: true,
+                valid: cert.status === 'released',
+                number: cert.certificate_no,
+                name: [holder.first_name, holder.last_name].filter(Boolean).join(' '),
+                activity: activity?.title ?? '',
+                agency: agency?.name ?? '',
+                releasedAt: cert.released_at,
+            });
+        } catch (error) {
+            next(error);
+        }
+    },
 
     // GET /api/public/registration-rules  -> { ext: ['pdf', ...], maxMb }
     getRegistrationRules: async (request, response, next) => {

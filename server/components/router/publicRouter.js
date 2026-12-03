@@ -8,6 +8,7 @@ const router = express.Router();
 router.use(express.json({ limit: '40mb' }));
 
 router.get('/registration-rules', PublicController.getRegistrationRules);
+router.post('/certificates/verify', PublicController.verifyCertificate);
 router.post('/applications', PublicController.submitApplication);
 // Agency logos and cover photos (shown on public agency pages, so no sign-in)
 router.get('/files/branding/:name', PublicController.getBrandingFile);

@@ -7,12 +7,14 @@ import FeedbackResponses from './FeedbackResponses';
 import { sessionOrder } from '../../lib/sessions';
 import { AGREE, EMOJI, EMOJI_WORDS, Q_TYPES, STANDARD_QUESTIONS, copyQuestions, newQuestionId, optionsFor, typeLabel } from '../../lib/feedbackTypes';
 import { useStore } from '../../hooks/useStore';
-import CertificateCanvas, { CERT_COLORS, CERT_STYLES, DEFAULT_TEMPLATE, certificateDocument } from '../modals/CertificateCanvas';
+import CertificateCanvas, { CERT_COLORS, CERT_STYLES, DEFAULT_TEMPLATE } from '../modals/CertificateCanvas';
+import { downloadCertificates } from '../modals/certificatePdf';
+import { completionTable, demographicTables, exportExcel, exportPdf } from '../../lib/reportTables';
+import { useAuth } from '../../context/AuthContext';
 import CertificatePreviewModal from '../modals/CertificatePreviewModal';
 import DocumentPreviewModal, { downloadDoc } from '../modals/DocumentPreviewModal';
 import UploadDocumentModal from '../modals/UploadDocumentModal';
 import SignaturePadModal from '../modals/SignaturePadModal';
-import { downloadFile } from '../../lib/download';
 
 /* ── shared bits ──────────────────────────────────────────────────── */
 
@@ -460,7 +462,9 @@ const METHODS = [
 export function CertificatesTab({ activity, notify }) {
   const editing = useEditing();
   const confirm = useConfirm();
-  const { profile, logo, ws, setCertificateSettings, releaseCertificates, attachCertificate } = useStore();
+  const { profile, logo, people, ws, setCertificateSettings, releaseCertificates, attachCertificate } = useStore();
+  const { user, role } = useAuth();
+  const [busy, setBusy] = useState(false);
   // The settings are saved as they change; the eligibility rows are computed by the server from the activity's records
   const { mode, rules, rows } = ws.certificates;
   const template = { ...DEFAULT_TEMPLATE, ...(ws.certificates.template ?? {}) };
@@ -524,11 +528,31 @@ export function CertificatesTab({ activity, notify }) {
     if (!(await confirm({ tone: 'warn', title: `Release certificate to ${r.name}?`, message: 'They will receive it right away.', detail: 'A released certificate cannot be taken back.', confirmLabel: 'Release certificate' }))) return;
     if (await releaseCertificates([r.id])) notify?.(`Certificate released to ${r.name}`);
   };
+  const attempt = async (work, done) => {
+    setBusy(true);
+    try {
+      await work();
+      notify?.(done);
+    } catch {
+      notify?.('The file could not be created. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
   const download = (r) => {
     if (r.file) { downloadDoc(r.file); notify?.(`Downloading ${r.file.file}`); return; }
-    downloadFile(`Certificate_${r.name.replace(/\s+/g, '_')}.html`, certificateDocument(propsFor(r)), 'text/html');
-    notify?.(`Downloading certificate for ${r.name}`);
+    attempt(() => downloadCertificates(`Certificate ${r.name}`, [propsFor(r)]), `Certificate for ${r.name} downloaded`);
   };
+  // released certificates made from the template; uploaded files are downloaded one by one
+  const generated = rows.filter((r) => r.cert === 'Released' && !r.file);
+  const downloadAll = () => attempt(() => downloadCertificates(`Certificates ${activity.title}`, generated.map((r) => propsFor(r))), `${generated.length} certificate${generated.length === 1 ? '' : 's'} downloaded in one PDF`);
+
+  const registered = new Set(rows.map((r) => r.userId));
+  const completion = completionTable(rows, people);
+  const tables = [completion, demographicTables(people.filter((p) => registered.has(p.userId)))[0]];
+  const details = [`${activity.title} · ${activity.date} · ${activity.venue}`, `Minimum attendance: ${minAtt}%`];
+  const completionPdf = () => attempt(() => exportPdf({ name: `Completion report ${activity.title}`, profile, logo, user, role, title: 'Training completion report', details, sections: tables, landscape: true }), 'Completion report downloaded');
+  const completionExcel = () => attempt(async () => exportExcel({ name: `Completion report ${activity.title}`, title: 'Training completion report', details, tables }), 'Completion report downloaded');
 
   const columns = [
     { key: 'name', label: 'Participant', render: (r) => personCell(r.name) },
@@ -684,7 +708,12 @@ export function CertificatesTab({ activity, notify }) {
       <Panel pad={false} className="overflow-hidden">
         <div className="p-5 pb-3">
           <PanelTitle title="Participant eligibility" subtitle="Computed from attendance, feedback, reentry plan and output records">
-            <Button size="sm" icon="award" disabled={!editing || !releasable.length} onClick={releaseAll}>Release all{releasable.length ? ` (${releasable.length})` : ''}</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" icon="download" disabled={busy || !rows.length} onClick={completionPdf}>Completion PDF</Button>
+              <Button variant="secondary" size="sm" icon="download" disabled={busy || !rows.length} onClick={completionExcel}>Excel</Button>
+              <Button variant="secondary" size="sm" icon="award" disabled={busy || !generated.length} onClick={downloadAll}>{busy ? 'Preparing…' : `Download certificates (${generated.length})`}</Button>
+              <Button size="sm" icon="award" disabled={!editing || !releasable.length} onClick={releaseAll}>Release all{releasable.length ? ` (${releasable.length})` : ''}</Button>
+            </div>
           </PanelTitle>
         </div>
         <DataTable columns={columns} rows={rows} empty="No one has registered for this activity yet." />

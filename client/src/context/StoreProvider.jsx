@@ -3,7 +3,7 @@ import { StoreContext } from './storeContext';
 import { useAuth } from './AuthContext';
 import { api } from '../lib/api';
 import { readUpload, withFileUrls } from '../lib/files';
-import { BRAND_PRESETS } from '../lib/brand';
+import { completeBrand } from '../lib/brand';
 
 /**
  * The agency workspace of the signed-in person, from GET /api/workspace/state.
@@ -16,7 +16,6 @@ import { BRAND_PRESETS } from '../lib/brand';
  * `openActivity(id)` loads it; its actions send the change and take the fresh workspace from the answer.
  */
 
-const DEFAULT_BRAND = { preset: 'unifyle', ...BRAND_PRESETS[0], tint: false };
 const EMPTY = {
   profile: { name: '', shortName: '', mission: '', vision: '', values: '', mandate: '', description: '', region: '', contact: '' },
   brand: null, logo: null, cover: null, followers: 0,
@@ -401,7 +400,8 @@ export function StoreProvider({ children, notify }) {
 
   const fundingNames = useMemo(() => data.fundingSources.filter((f) => !f.archived).map((f) => f.name), [data.fundingSources]);
   const allFundingNames = useMemo(() => data.fundingSources.map((f) => f.name), [data.fundingSources]);
-  const brand = brandPreview ?? data.brand ?? DEFAULT_BRAND;
+  const savedBrand = useMemo(() => completeBrand(data.brand), [data.brand]);
+  const brand = brandPreview ?? savedBrand;
   const logo = logoPreview === undefined ? data.logo : logoPreview;
   const cover = coverPreview === undefined ? data.cover : coverPreview;
 

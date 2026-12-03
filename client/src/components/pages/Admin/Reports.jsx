@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { PageWrapper, PageHeader } from '../../layout/PageWrapper';
-import { Button, Donut, Legend, MeterRow, Metric, Panel, PanelTitle, Select } from '../../ui';
+import { Button, DataTable, Donut, Legend, MeterRow, Metric, Panel, PanelTitle, Select, Tabs } from '../../ui';
 import { useStore } from '../../../hooks/useStore';
-import { downloadFile, makePdf } from '../../../lib/download';
+import { useAuth } from '../../../context/AuthContext';
+import { accomplishmentTable, certificateRegister, demographicTables, exportExcel, exportPdf, participantsIn, satisfactionTable, speakerTable, utilizationTable } from '../../../lib/reportTables';
 import { activityInRange, activityLabel, formatRange } from '../../../lib/budgetModel';
 import { participationByType, pctText, totalsOf } from '../../../lib/analytics';
 import { CRITERIA_LABELS } from '../../../lib/feedbackStats';
@@ -10,13 +11,35 @@ import { ActivityPicker, PeriodFilter } from '../../shared/Filters';
 
 const ALL_TYPES = 'All activity types';
 const DEFAULT = { activity: 'all', from: '', to: '', type: ALL_TYPES };
+const BREAKDOWNS = [
+  { id: 'sex', label: 'Sex and age' },
+  { id: 'quarter', label: 'Accomplishment' },
+  { id: 'budget', label: 'Budget use' },
+  { id: 'satisfaction', label: 'Satisfaction' },
+  { id: 'speakers', label: 'Resource persons' },
+  { id: 'certificates', label: 'Certificates' },
+];
+
+/** One export table on screen. */
+function Breakdown({ table }) {
+  const columns = table.head.map((label, i) => ({ key: String(i), label, render: (r) => (r.cells[0] === 'Total' ? <strong className="font-medium">{r.cells[i]}</strong> : r.cells[i]) }));
+  return (
+    <div>
+      <h3 className="px-5 pb-1 pt-3 text-[13px] font-medium text-ink-950">{table.heading}</h3>
+      <DataTable columns={columns} rows={table.rows.map((cells, id) => ({ id, cells }))} empty="No records in this selection yet." />
+    </div>
+  );
+}
 
 /**
  * Reports & analytics: implementation, participation, attendance and evaluation of the agency's activities.
  * Every figure is computed from the activities matching the filters (records from the server).
  */
 export default function Reports({ notify }) {
-  const { activities, plans, activityTypes, analytics, reload } = useStore();
+  const { activities, plans, activityTypes, analytics, reload, people, items, profile, logo } = useStore();
+  const { user, role } = useAuth();
+  const [breakdown, setBreakdown] = useState('sex');
+  const [busy, setBusy] = useState(false);
   useEffect(() => { reload(); }, [reload]);
   const [draft, setDraft] = useState(DEFAULT);
   const [applied, setApplied] = useState(DEFAULT);
@@ -58,21 +81,45 @@ export default function Reports({ notify }) {
     ...Object.entries(totals.criteria).filter(([, v]) => v != null).map(([k, v]) => ({ label: CRITERIA_LABELS[k], value: v })),
   ].filter((r) => r.value != null);
 
-  const exportReport = () => {
-    downloadFile('Activity_Performance_Report.pdf', makePdf('Activity performance report', [
-      `Period: ${periodText}`, `Activity: ${chosen ? activityLabel(chosen, activities) : 'All activities'}`, `Type: ${applied.type}`, '',
-      ...metrics.map((m) => `${m.label}: ${m.value} (${m.note})`), '',
-      'Participation by activity type:', ...(byType.length ? byType.map((r) => `  ${r.label}: ${r.count} participants`) : ['  None recorded']), '',
-      totals.rating == null ? 'Evaluation: no feedback yet' : `Evaluation score: ${totals.rating.toFixed(2)} / 5.0 from ${totals.responses} responses`,
-      ...evaluation.slice(1).map((r) => `  ${r.label}: ${r.value.toFixed(2)} / 5`),
-    ]));
-    notify?.('Activity performance report downloaded as PDF');
+  // planned calendar events count only when no single activity is chosen, as in the figures above
+  const events = applied.activity === DEFAULT.activity
+    ? plans.filter((p) => (applied.type === ALL_TYPES || p.type === applied.type) && (!applied.from || p.end >= applied.from) && (!applied.to || p.start <= applied.to))
+    : [];
+  const attendees = participantsIn(matching, analytics, people);
+  const tables = {
+    sex: demographicTables(attendees),
+    quarter: [accomplishmentTable(matching, events, analytics)],
+    budget: [utilizationTable(matching, items)],
+    satisfaction: [satisfactionTable(matching, analytics)],
+    speakers: [speakerTable(matching, analytics)],
+    certificates: [certificateRegister(matching, people)],
+  };
+  const about = [`Period: ${periodText}`, `Activity: ${chosen ? activityLabel(chosen, activities) : 'All activities'}`, `Type: ${applied.type}`];
+  const summary = {
+    heading: 'Summary', head: ['Measure', 'Value', 'Note'],
+    rows: [...metrics.map((m) => [m.label, m.value, m.note]), ['Evaluation score', totals.rating == null ? '—' : `${totals.rating.toFixed(2)} / 5`, `${totals.responses} responses`]],
+  };
+  const byTypeTable = { heading: 'Participation by activity type', head: ['Type', 'Unique participants', 'Share'], rows: byType.map((r) => [r.label, r.count, `${r.pct}%`]) };
+  const everything = [summary, byTypeTable, ...BREAKDOWNS.flatMap((b) => tables[b.id])];
+
+  const run = async (kind) => {
+    setBusy(true);
+    try {
+      if (kind === 'pdf') await exportPdf({ name: 'Activity performance report', profile, logo, user, role, title: 'Activity performance report', details: about, sections: everything, landscape: true });
+      else exportExcel({ name: 'Activity performance report', title: 'Activity performance report', details: about, tables: everything });
+      notify?.(`Report downloaded as ${kind === 'pdf' ? 'PDF' : 'Excel'}`);
+    } catch {
+      notify?.('The report could not be created. Try again.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <PageWrapper>
       <PageHeader eyebrow="Workspace" title="Reports & analytics" subtitle="Measure implementation, participation, attendance, and training outcomes.">
-        <Button icon="download" onClick={exportReport}>Export report</Button>
+        <Button variant="secondary" icon="download" disabled={busy} onClick={() => run('xlsx')}>Excel</Button>
+        <Button icon="download" disabled={busy} onClick={() => run('pdf')}>{busy ? 'Preparing…' : 'PDF report'}</Button>
       </PageHeader>
 
       <Panel className="mb-5 flex flex-wrap items-center gap-3 !px-5 !py-3">
@@ -129,6 +176,15 @@ export default function Reports({ notify }) {
             </ul>
           </div>
         )}
+      </Panel>
+
+      <Panel pad={false} className="mt-5 overflow-hidden pb-2">
+        <div className="px-5 pt-5">
+          <PanelTitle title="Detailed breakdowns" subtitle="The same tables go into the PDF and Excel reports" />
+          <Tabs tabs={BREAKDOWNS} value={breakdown} onChange={setBreakdown} />
+        </div>
+        {tables[breakdown].map((t) => <Breakdown key={t.heading} table={t} />)}
+        {breakdown === 'satisfaction' && <p className="px-5 py-3 text-xs text-ink-500">Satisfied means a rating of 4 or 5. This summary is not the official ARTA client satisfaction form.</p>}
       </Panel>
     </PageWrapper>
   );

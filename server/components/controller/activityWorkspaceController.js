@@ -29,6 +29,7 @@ const { PARTICIPANT_ROLE } = require('../utils/workspace');
 const { RESOURCE_TYPE, RESOURCE_TYPE_LABEL } = require('../utils/labels');
 const { isoDate, shortDate, clock, fullName } = require('../utils/format');
 const { saveUpload, sendUpload, removeUpload, formatSize } = require('../utils/files');
+const { feedbackProgress } = require('../utils/attendance');
 
 /**
  * Inside one activity (the activity workspace of the web console): days, sessions and their materials, staffing,
@@ -336,9 +337,10 @@ async function certificateSettings(activity) {
 const certificateNo = (agency, activityId, userId) => `${agency.short_name}-${activityId}-${String(userId).padStart(4, '0')}`;
 
 /** Eligibility of every registered participant, from attendance, feedback, reentry plans and outputs. */
-function certificateRows({ people, held, ratable, attendance, feedbacks, plans, outputs, certificates, settings }) {
+function certificateRows({ people, sessions, held, ratable, attendance, feedbacks, plans, outputs, certificates, settings }) {
     const heldIds = new Set(held.map((s) => s.id));
     const inBy = byKey(attendance.filter((a) => a.direction === 'in' && heldIds.has(a.session_id)), 'user_id');
+    const recordsBy = byKey(attendance, 'user_id');
     const fbBy = byKey(feedbacks, 'user_id');
     const planBy = Object.fromEntries(plans.map((p) => [p.user_id, p]));
     const outBy = byKey(outputs, 'user_id');
@@ -346,9 +348,8 @@ function certificateRows({ people, held, ratable, attendance, feedbacks, plans, 
     return people.map((p) => {
         const attended = new Set((inBy[p.userId] ?? []).map((a) => a.session_id));
         const rated = new Set((fbBy[p.userId] ?? []).map((f) => f.session_id));
-        // feedback is due for every attended session whose day has a feedback form
-        const due = [...attended].filter((id) => ratable.has(id));
-        const feedbackDone = attended.size > 0 && due.every((id) => rated.has(id));
+        // feedback is due for every completed session (checked in and out) whose day has a feedback form
+        const feedbackDone = feedbackProgress({ sessions, records: recordsBy[p.userId] ?? [], ratable, rated }).done;
         const reentry = planBy[p.userId]?.status === 'submitted';
         const output = (outBy[p.userId] ?? []).length > 0;
         const pct = held.length ? (attended.size / held.length) * 100 : 0;
@@ -484,7 +485,7 @@ async function loadWorkspace(ctx, activityId) {
     /* certificates */
     const held = sessionRows.filter((s) => hasStarted(s, now));
     const ratable = new Set(held.filter((s) => formDates.includes(isoDate(s.session_date))).map((s) => s.id));
-    const rows = certificateRows({ people, held, ratable, attendance, feedbacks, plans, outputs, certificates, settings });
+    const rows = certificateRows({ people, sessions: sessionRows, held, ratable, attendance, feedbacks, plans, outputs, certificates, settings });
 
     /* reports */
     const sectionsOf = byKey(sections, 'report_id');

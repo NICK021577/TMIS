@@ -12,6 +12,7 @@ import Login from './components/pages/Guest/Login';
 
 // Public
 import AgencyPage from './components/pages/Public/AgencyPage';
+import VerifyCertificate from './components/pages/Public/VerifyCertificate';
 
 // Admin pages (stubbed — to be built out)
 import Dashboard    from './components/pages/Admin/Dashboard';
@@ -59,6 +60,7 @@ function AppRoutes() {
 
         {/* ── Public agency page (outside the console) ── */}
         <Route path="/a/:slug" element={<AgencyPage notify={notify} />} />
+        <Route path="/verify" element={<VerifyCertificate />} />
 
         {/* ── Admin (wrapped in layout) ── */}
         <Route element={<MainLayout />}>

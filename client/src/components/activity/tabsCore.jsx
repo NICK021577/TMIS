@@ -10,7 +10,8 @@ import DocumentPreviewModal, { downloadDoc } from '../modals/DocumentPreviewModa
 import ResourceModal from '../modals/ResourceModal';
 import SessionMaterialsModal from '../modals/SessionMaterialsModal';
 import SessionModal from '../modals/SessionModal';
-import { copyText, downloadFile, makePdf } from '../../lib/download';
+import { copyText } from '../../lib/download';
+import { completionTable, demographicTables, exportPdf } from '../../lib/reportTables';
 import { estOf } from '../../lib/budgetModel';
 import { sessionOrder } from '../../lib/sessions';
 import { computeReadiness } from '../../lib/readiness';
@@ -45,7 +46,8 @@ function BulletList({ title, items }) {
 
 export function OverviewTab({ activity, goTab, notify }) {
   const editing = useEditing();
-  const { sessions, items, profile, staffDays, resources, documents, feedbackForms, getDetails, setDetails, updateActivity, fundingNames, partnersOf, ws } = useStore();
+  const { sessions, items, profile, logo, people, staffDays, resources, documents, feedbackForms, getDetails, setDetails, updateActivity, fundingNames, partnersOf, ws } = useStore();
+  const { user, role } = useAuth();
   const d = getDetails(activity);
   const partnerCount = partnersOf(activity.id).length;
   const partnerText = partnerCount ? `${partnerCount} partner organization${partnerCount === 1 ? '' : 's'}` : '';
@@ -55,16 +57,27 @@ export function OverviewTab({ activity, goTab, notify }) {
   const set = (patch) => setDetails(activity.id, patch);
   const dash = (v) => v || <span className="text-ink-400">Not set</span>;
 
-  const report = () => {
+  const report = async () => {
     const mine = items.filter((i) => i.activityId === activity.id);
     const allocated = mine.reduce((t, i) => t + estOf(i), 0);
     const expenses = mine.reduce((t, i) => t + (i.actual ?? 0), 0);
-    downloadFile(`Activity_Report_${activity.id}.pdf`, makePdf(`Activity report: ${activity.title}`, [
-      `Agency: ${profile.name}`, `Type: ${activity.type}`, `Dates: ${activity.date}`, `Venue: ${activity.venue}`, `Status: ${activity.status}`, `Readiness: ${percent}%`, '',
-      `Participants: ${activity.participants} of ${activity.capacity}`, `Sessions: ${sessions.length}`, '',
-      `Allocated budget: PHP ${allocated.toLocaleString('en-PH')}`, `Expenses: PHP ${expenses.toLocaleString('en-PH')}`, `Remaining: PHP ${(allocated - expenses).toLocaleString('en-PH')}`,
-    ]));
-    notify?.('Activity report downloaded');
+    const completion = completionTable(ws.certificates.rows, people);
+    const registered = new Set(ws.certificates.rows.map((r) => r.userId));
+    try {
+      await exportPdf({
+        name: `Activity report ${activity.title}`, profile, logo, user, role, landscape: true,
+        title: `Activity report: ${activity.title}`,
+        details: [`${activity.type} · ${activity.date} · ${activity.venue}`, `Status: ${activity.status} · Readiness: ${percent}%`],
+        sections: [
+          { heading: 'At a glance', head: ['Measure', 'Value'], rows: [['Participants', `${activity.participants} of ${activity.capacity}`], ['Sessions', sessions.length], ['Allocated budget', `PHP ${allocated.toLocaleString('en-PH')}`], ['Expenses', `PHP ${expenses.toLocaleString('en-PH')}`], ['Remaining', `PHP ${(allocated - expenses).toLocaleString('en-PH')}`]] },
+          demographicTables(people.filter((p) => registered.has(p.userId)))[0],
+          { ...completion, empty: 'No registered participants yet.' },
+        ],
+      });
+      notify?.('Activity report downloaded');
+    } catch {
+      notify?.('The report could not be created. Try again.');
+    }
   };
   const actions = [
     { icon: 'scan', label: 'Open attendance', run: () => goTab('attendance') },

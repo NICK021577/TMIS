@@ -30,6 +30,7 @@ const FeedbackQuestion = require('../models/feedbackQuestionModel');
 const FeedbackAnswer = require('../models/feedbackAnswerModel');
 const ReentryPlan = require('../models/reentryPlanModel');
 const AgencyFollower = require('../models/agencyFollowerModel');
+const Certificate = require('../models/certificateModel');
 const Document = require('../models/documentModel');
 const Resource = require('../models/resourceModel');
 const DocumentType = require('../models/documentTypeModel');
@@ -251,20 +252,37 @@ async function loadPlans(ctx, names) {
     };
 }
 
+/** 'Female' / 'Male' / 'Not stated', however the app or a seed wrote it. */
+const sexOf = (value) => {
+    const v = String(value ?? '').trim().toLowerCase();
+    return v.startsWith('f') ? 'Female' : v.startsWith('m') ? 'Male' : 'Not stated';
+};
+
+/** Completed years on the given day. The console receives the age only, never the birth date. */
+const ageOf = (birthDate, today) => {
+    if (!birthDate) return null;
+    const born = isoDate(birthDate);
+    return Number(today.slice(0, 4)) - Number(born.slice(0, 4)) - (today.slice(5) < born.slice(5) ? 1 : 0);
+};
+
 async function loadPeople(ctx, categoryNames) {
     const role = await AgencyRole.findOne({ agency_id: ctx.agencyId, name: PARTICIPANT_ROLE });
     if (!role) return [];
     const memberships = await AgencyMembership.find({ agency_id: ctx.agencyId, role_id: role.id }, { sort: { joined_at: 1 } });
     if (!memberships.length) return [];
     const userIds = memberships.map((m) => m.user_id);
-    const [users, profiles, registrations, redemptions, sessions, attendance] = await Promise.all([
+    const [users, profiles, registrations, redemptions, sessions, attendance, certificates, submittedPlans] = await Promise.all([
         User.find({ id: userIds }),
         ParticipantProfile.find({ user_id: userIds }),
         Registration.find({ agency_id: ctx.agencyId, user_id: userIds }),
         InvitationRedemption.find({ user_id: userIds }),
         Session.find({ agency_id: ctx.agencyId }, { select: 'activity_id session_date' }),
         Attendance.find({ agency_id: ctx.agencyId, direction: 'in' }, { select: 'session_id user_id' }),
+        Certificate.find({ agency_id: ctx.agencyId, user_id: userIds, status: 'released' }),
+        ReentryPlan.find({ agency_id: ctx.agencyId, user_id: userIds, status: 'submitted' }, { select: 'activity_id user_id' }),
     ]);
+    const certKey = Object.fromEntries(certificates.map((c) => [`${c.activity_id}:${c.user_id}`, c]));
+    const planned = new Set(submittedPlans.map((p) => `${p.activity_id}:${p.user_id}`));
     const userById = Object.fromEntries(users.map((u) => [u.id, u]));
     const profileById = Object.fromEntries(profiles.map((p) => [p.user_id, p]));
     const regs = byKey(registrations, 'user_id');
@@ -289,6 +307,21 @@ async function loadPeople(ctx, categoryNames) {
             agency: m.affiliation ?? '',
             category: categoryNames[m.category_id] ?? '',
             location: [p?.municipality, p?.province].filter(Boolean).join(', '),
+            sex: sexOf(p?.sex),
+            age: ageOf(p?.birth_date, today),
+            // one line per activity joined: the participant's training history
+            history: mine.map((r) => {
+                const sessionsHeld = heldSessions[r.activity_id] ?? [];
+                const cert = certKey[`${r.activity_id}:${u.id}`];
+                return {
+                    activityId: r.activity_id,
+                    held: sessionsHeld.length,
+                    attended: sessionsHeld.filter((s) => present.has(s.id)).length,
+                    reentry: planned.has(`${r.activity_id}:${u.id}`),
+                    certificateNo: cert?.certificate_no ?? null,
+                    releasedOn: cert?.released_at ? isoDate(cert.released_at) : null,
+                };
+            }),
             status: MEMBERSHIP_STATUS_LABEL[m.status],
             activities: mine.length,
             attendance: held.length ? `${Math.round((hits / held.length) * 100)}%` : '—',
@@ -322,7 +355,7 @@ async function loadNotifications(ctx) {
  */
 async function loadAnalytics(ctx) {
     const [sessions, registrations, attendance, feedbacks, plans, questions] = await Promise.all([
-        Session.find({ agency_id: ctx.agencyId }, { select: 'activity_id session_date start_time' }),
+        Session.find({ agency_id: ctx.agencyId }, { select: 'activity_id session_date start_time speaker resource_person_id' }),
         Registration.find({ agency_id: ctx.agencyId }, { select: 'activity_id user_id' }),
         Attendance.find({ agency_id: ctx.agencyId, direction: 'in' }, { select: 'session_id user_id' }),
         Feedback.find({ agency_id: ctx.agencyId }, { select: 'session_id user_id rating' }),
@@ -343,7 +376,9 @@ async function loadAnalytics(ctx) {
     const out = {};
     const entry = (id) => (out[id] ??= {
         sessionsHeld: 0, attendanceHits: 0, attendancePossible: 0, registered: 0, participantIds: [], reentrySubmitted: 0,
-        feedback: { responses: 0, eligible: 0, ratingSum: 0, criteria: { content: [0, 0], speaker: [0, 0], venue: [0, 0] } },
+        // criteria triples are [sum of ratings, answers, answers of 4 or 5]
+        feedback: { responses: 0, eligible: 0, ratingSum: 0, rated: 0, satisfied: 0, criteria: { content: [0, 0, 0], speaker: [0, 0, 0], venue: [0, 0, 0] } },
+        speakers: {},
     });
     for (const [activityId, regs] of Object.entries(regsBy)) {
         const e = entry(activityId);
@@ -368,6 +403,27 @@ async function loadAnalytics(ctx) {
         const e = entry(activityOf[f.session_id]);
         e.feedback.responses += 1;
         e.feedback.ratingSum += Number(f.rating) || 0;
+        if (Number(f.rating) > 0) {
+            e.feedback.rated += 1;
+            if (Number(f.rating) >= 4) e.feedback.satisfied += 1;
+        }
+    }
+    // resource persons: how many sessions each held, and how participants rated those sessions
+    const personIds = held.filter((s) => !s.speaker && s.resource_person_id).map((s) => s.resource_person_id);
+    const persons = Object.fromEntries((personIds.length ? await User.find({ id: personIds }) : []).map((u) => [u.id, fullName(u)]));
+    const speakerOf = {};
+    for (const s of held) {
+        const name = (s.speaker || persons[s.resource_person_id] || '').trim();
+        if (!name) continue;
+        const row = (entry(s.activity_id).speakers[name] ??= { sessions: 0, ratingSum: 0, ratings: 0 });
+        row.sessions += 1;
+        speakerOf[s.id] = row;
+    }
+    for (const f of feedbacks) {
+        const row = speakerOf[f.session_id];
+        if (!row || !(Number(f.rating) > 0)) continue;
+        row.ratingSum += Number(f.rating);
+        row.ratings += 1;
     }
     for (const a of answers) {
         const c = criterionOf[a.question_id];
@@ -376,6 +432,7 @@ async function loadAnalytics(ctx) {
         const pair = entry(activityId).feedback.criteria[c];
         pair[0] += a.rating_value;
         pair[1] += 1;
+        if (a.rating_value >= 4) pair[2] += 1;
     }
     for (const p of plans) entry(p.activity_id).reentrySubmitted += 1;
     return out;
@@ -562,7 +619,8 @@ const WorkspaceController = {
             return current;
         };
         const brand = b.brand && typeof b.brand === 'object'
-            ? { preset: text(b.brand.preset, { max: 32 }), h: Number(b.brand.h) || 0, s: Number(b.brand.s) || 0, l: Number(b.brand.l) || 0, tint: !!b.brand.tint }
+            // keep what the record holds besides the web colour, such as the mobile app's colours
+            ? { ...agency.brand, preset: text(b.brand.preset, { max: 32 }), h:Number(b.brand.h) || 0, s: Number(b.brand.s) || 0, l: Number(b.brand.l) || 0, tint: !!b.brand.tint }
             : agency.brand;
         await Agency.findByIdAndUpdate(ctx.agencyId, {
             name: text(b.name ?? agency.name, { max: 255, required: true, label: 'Agency name' }),

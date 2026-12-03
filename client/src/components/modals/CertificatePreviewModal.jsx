@@ -1,7 +1,7 @@
 import { Button, Modal } from '../ui';
 import { useStore } from '../../hooks/useStore';
-import { downloadFile } from '../../lib/download';
-import CertificateCanvas, { certificateDocument } from './CertificateCanvas';
+import CertificateCanvas from './CertificateCanvas';
+import { downloadCertificates } from './certificatePdf';
 
 /** Everything a certificate needs for one participant, shared by the preview, the download and the template editor. */
 export function useCertificateProps(row, activity, template) {
@@ -9,7 +9,7 @@ export function useCertificateProps(row, activity, template) {
   return {
     name: row.name, activity: activity.title, agency: profile.name, date: activity.date, template, logo,
     initials: profile.shortName.slice(0, 2).toUpperCase(),
-    number: `${profile.shortName}-${activity.id}-${String(row.id).padStart(4, '0')}`,
+    number: row.number ?? `${profile.shortName}-${activity.id}-${String(row.id).padStart(4, '0')}`,
   };
 }
 
@@ -25,10 +25,14 @@ export default function CertificatePreviewModal({ row, activity, template, onClo
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Close</Button>
-          <Button icon="download" onClick={() => {
-            downloadFile(`Certificate_${row.name.replace(/\s+/g, '_')}.html`, certificateDocument(props), 'text/html');
-            notify?.(`Downloading certificate for ${row.name}`);
-          }}>Download</Button>
+          <Button icon="download" onClick={async () => {
+            try {
+              await downloadCertificates(`Certificate ${row.name}`, [props]);
+              notify?.(`Certificate for ${row.name} downloaded`);
+            } catch {
+              notify?.('The certificate PDF could not be created. Try again.');
+            }
+          }}>Download PDF</Button>
         </>
       }
     >

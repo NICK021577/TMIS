@@ -1,15 +1,28 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageWrapper, PageHeader } from '../../layout/PageWrapper';
-import { ActionIcon, Avatar, Badge, Button, Cell, DataTable, Drawer, Field, KeyValue, Metric, Panel, PanelTitle, ProgressBar, SearchInput, Select, Tabs, inputCls } from '../../ui';
+import { ActionIcon, Avatar, Badge, Button, Cell, DataTable, Drawer, KeyValue, Metric, Panel, PanelTitle, ProgressBar, SearchInput, Select, Tabs } from '../../ui';
 import AddParticipantModal from '../../modals/AddParticipantModal';
 import GenerateInviteModal from '../../modals/GenerateInviteModal';
 import { useConfirm } from '../../modals/confirmContext';
 import { copyText, downloadCsv } from '../../../lib/download';
+import { useAuth } from '../../../context/AuthContext';
+import { demographicTables, exportExcel, exportPdf, historyTable } from '../../../lib/reportTables';
 import { useStore } from '../../../hooks/useStore';
 
 function ProfileDrawer({ person, onClose, onMessage, notify }) {
   const invited = person.status === 'Invited';
+  const { activities, profile, logo } = useStore();
+  const { user, role } = useAuth();
+  const history = historyTable([person], activities);
+  const download = async () => {
+    try {
+      await exportPdf({ name: `Training record ${person.name}`, profile, logo, user, role, title: 'Training record', details: [`Participant: ${person.name}`, `Organization: ${person.agency || '—'}`, `Location: ${person.location || '—'}`], sections: [{ ...history, head: history.head.slice(1), rows: history.rows.map((r) => r.slice(1)), empty: 'No activities yet.' }], landscape: true });
+      notify?.('Training record downloaded');
+    } catch {
+      notify?.('The record could not be created. Try again.');
+    }
+  };
   return (
     <Drawer title="Participant profile" subtitle={invited ? 'Waiting for the participant to complete their profile' : `${person.agency || 'No organization'}`} onClose={onClose}
       footer={invited
@@ -25,6 +38,8 @@ function ProfileDrawer({ person, onClose, onMessage, notify }) {
         ['Organization', person.agency || '—'],
         ['Category', person.category],
         ['Location', person.location || '—'],
+        ['Sex', person.sex ?? 'Not stated'],
+        ['Age', person.age ?? 'Not stated'],
         ['Activities joined', person.activities],
         ['Registered', person.registered ?? '—'],
       ]} />
@@ -32,6 +47,24 @@ function ProfileDrawer({ person, onClose, onMessage, notify }) {
         <div>
           <div className="mb-1.5 flex justify-between text-[13px]"><span className="text-ink-500">Attendance rate</span><strong>{person.attendance}</strong></div>
           <ProgressBar value={parseInt(person.attendance, 10) || 0} />
+        </div>
+      )}
+      {!invited && (
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-3">
+            <span className="text-[13px] text-ink-500">Training history</span>
+            <Button variant="secondary" size="sm" icon="download" disabled={!history.rows.length} onClick={download}>PDF</Button>
+          </div>
+          {history.rows.length ? (
+            <ul className="space-y-1.5">
+              {history.rows.map((r, i) => (
+                <li key={i} className="glass-inset rounded-xl px-3 py-2">
+                  <strong className="block text-[13px] font-medium text-ink-950">{r[1]}</strong>
+                  <span className="text-xs text-ink-500">{r[2]} · {r[3]} sessions{r[6] !== '—' ? ` · Certificate ${r[6]}` : ''}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-[13px] text-ink-500">No activities yet.</p>}
         </div>
       )}
     </Drawer>
@@ -82,14 +115,15 @@ function Registry({ notify }) {
     },
   ];
 
-  const active = people.filter((p) => p.status !== 'Invited').length;
-  const invited = people.length - active;
+  const joined = people.filter((p) => p.status !== 'Invited');
+  const invited = people.length - joined.length;
+  const trained = joined.filter((p) => (p.history ?? []).some((h) => h.attended > 0)).length;
 
   return (
     <>
       <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Metric label="Total participants" value={624 + (people.length - 8)} note="Across 24 activities" />
-        <Metric label="Active this month" value="186" note="29.8% of registry" tone="brand" />
+        <Metric label="Total participants" value={people.length} note={`${joined.length} with a profile`} />
+        <Metric label="Attended a session" value={trained} note={joined.length ? `${Math.round((trained / joined.length) * 100)}% of profiles` : 'No profiles yet'} tone="brand" />
         <Metric label="Awaiting profile" value={invited} note="Invited, not yet completed" />
       </div>
       <Panel pad={false} className="overflow-hidden">
@@ -160,7 +194,26 @@ function Invitations({ notify }) {
 export default function Participants({ notify }) {
   const [tab, setTab] = useState('registry');
   const [adding, setAdding] = useState(false);
-  const { people } = useStore();
+  const { people, activities, profile, logo } = useStore();
+  const { user, role } = useAuth();
+  const registry = {
+    heading: 'Participant registry',
+    head: ['Name', 'Email', 'Sex', 'Age', 'Organization', 'Category', 'Location', 'Activities', 'Attendance', 'Status'],
+    rows: people.map((p) => [p.name || '(awaiting profile)', p.email, p.sex ?? 'Not stated', p.age ?? '—', p.agency, p.category, p.location, p.activities, p.attendance, p.status]),
+  };
+  const sexTables = demographicTables(people.filter((p) => p.status !== 'Invited'));
+  const asCsv = () => { downloadCsv('participants.csv', [registry.head, ...registry.rows]); notify?.('Participant registry exported as CSV'); };
+  const asExcel = () => { exportExcel({ name: 'Participant registry', title: 'Participant registry', details: [profile.name], tables: [registry, ...sexTables, historyTable(people, activities)] }); notify?.('Participant registry exported as Excel'); };
+  const asPdf = async () => {
+    try {
+      // no e-mail addresses on the printed list
+      const printed = { heading: 'Participants', head: registry.head.filter((_, i) => i !== 1), rows: registry.rows.map((r) => r.filter((_, i) => i !== 1)) };
+      await exportPdf({ name: 'Participant registry', profile, logo, user, role, title: 'Participant registry', details: [`${people.length} participants`], sections: [...sexTables, printed], landscape: true });
+      notify?.('Participant registry exported as PDF');
+    } catch {
+      notify?.('The PDF could not be created. Try again.');
+    }
+  };
   return (
     <PageWrapper>
       <PageHeader
@@ -168,7 +221,9 @@ export default function Participants({ notify }) {
         title="Participant registry"
         subtitle="Manage participant profiles, registrations, and attendance history across activities."
       >
-        <Button variant="secondary" icon="download" onClick={() => { downloadCsv('participants.csv', [['Name', 'Email', 'Organization', 'Category', 'Location', 'Activities', 'Attendance', 'Status'], ...people.map((p) => [p.name || '(awaiting profile)', p.email, p.agency, p.category, p.location, p.activities, p.attendance, p.status])]); notify?.('Participant registry exported as CSV'); }}>Export</Button>
+        <Button variant="secondary" icon="download" onClick={asCsv}>CSV</Button>
+        <Button variant="secondary" icon="download" onClick={asExcel}>Excel</Button>
+        <Button variant="secondary" icon="download" onClick={asPdf}>PDF</Button>
         <Button icon="plus" onClick={() => setAdding(true)}>Add participant</Button>
       </PageHeader>
       <Tabs tabs={[{ id: 'registry', label: 'Registry' }, { id: 'invites', label: 'Invitations' }]} value={tab} onChange={setTab} />

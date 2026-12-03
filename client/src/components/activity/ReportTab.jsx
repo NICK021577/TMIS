@@ -4,7 +4,10 @@ import { ActionIcon, Badge, Button, Callout, Icon, Panel, PanelTitle } from '../
 import { useStore } from '../../hooks/useStore';
 import { useEditing } from './editContext';
 import { copyText, downloadFile } from '../../lib/download';
-import { SECTION_DEFS, buildSnapshot, draftSections, readinessNotes, reportHtml, reportText, snapshotFacts } from '../../lib/reportDraft';
+import { makeDocx } from '../../lib/office';
+import { exportPdf, signatoriesFor } from '../../lib/reportTables';
+import { useAuth } from '../../context/AuthContext';
+import { SECTION_DEFS, buildSnapshot, draftSections, readinessNotes, reportText, snapshotFacts } from '../../lib/reportDraft';
 
 const STATUS = {
   generated: { label: 'AI draft', tone: 'info' },
@@ -40,7 +43,8 @@ function Stepper({ status }) {
 export function ReportTab({ activity, notify }) {
   const editing = useEditing();
   const confirm = useConfirm();
-  const { sessions, items, getDetails, reports, ws, createReport, editReportSection, setReportStatus } = useStore();
+  const { sessions, items, getDetails, reports, ws, createReport, editReportSection, setReportStatus, profile, logo } = useStore();
+  const { user, role } = useAuth();
 
   // Versions are stored on the server; the newest is shown unless another is picked
   const [picked, setPicked] = useState(null);
@@ -84,7 +88,16 @@ export function ReportTab({ activity, notify }) {
 
   const title = `${activity.title}: Activity report`;
   const sections = (version?.sections ?? []).map((s) => ({ ...s, source: sourceOf[s.id] }));
-  const exportWord = () => { downloadFile(`${activity.title.replace(/\W+/g, '_')}_report_v${version.v}.doc`, reportHtml(title, sections), 'application/msword'); notify?.('Report downloaded'); };
+  const fileBase = () => `${activity.title.replace(/\W+/g, '_')}_report_v${version.v}`;
+  const exportWord = () => { downloadFile(`${fileBase()}.docx`, makeDocx({ agency: profile.name, title, sections, signatories: signatoriesFor(user, role) })); notify?.('Report downloaded'); };
+  const exportReportPdf = async () => {
+    try {
+      await exportPdf({ name: fileBase(), profile, logo, user, role, title, details: [activity.date, activity.venue], sections: sections.map((s) => ({ heading: s.title, text: s.text })) });
+      notify?.('Report downloaded');
+    } catch {
+      notify?.('The PDF could not be created. Try again.');
+    }
+  };
   const copy = () => { copyText(reportText(title, sections)); notify?.('Report copied'); };
 
   /* ── nothing generated yet ── */
@@ -146,6 +159,7 @@ export function ReportTab({ activity, notify }) {
             {version.reviewedBy && <p className="mt-2 text-xs text-ink-500">Reviewed by {version.reviewedBy}{version.reviewedAt ? `, ${version.reviewedAt}` : ''}{version.finalizedAt ? ` · Finalized ${version.finalizedAt}` : ''}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" size="sm" icon="download" onClick={exportReportPdf}>PDF</Button>
             <Button variant="secondary" size="sm" icon="download" onClick={exportWord}>Word</Button>
             <Button variant="secondary" size="sm" icon="file" onClick={copy}>Copy</Button>
             <Button variant="secondary" size="sm" icon="refresh" disabled={!editing || !!busy} onClick={generate}>{busy ? `${STEP_TEXT[busy.step]}…` : locked ? 'New version' : 'Regenerate'}</Button>

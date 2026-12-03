@@ -39,6 +39,7 @@ const { PARTICIPANT_ROLE, ADMIN_ROLE } = require('../utils/workspace');
 const { AGENCY_TYPE_LABEL, PARTNER_ROLE_LABEL } = require('../utils/labels');
 const { isoDate, shortDate, clock, relativeTime, fullName } = require('../utils/format');
 const { saveUpload, sendUpload, removeUpload, formatSize } = require('../utils/files');
+const { completedSessionIds, feedbackProgress } = require('../utils/attendance');
 const UserController = require('./userController');
 
 /**
@@ -409,13 +410,15 @@ async function certificateOf({ activity, agency, user, sessions, attendance, fee
     const formDates = formDatesOf(activity, questions);
     const ratable = new Set(held.filter((s) => formDates.includes(isoDate(s.session_date))).map((s) => s.id));
     const rated = new Set(feedbacks.map((f) => f.session_id));
-    const due = [...attended].filter((id) => ratable.has(id));
-    const feedbackDone = attended.size > 0 && due.every((id) => rated.has(id));
+    const { checkedIn, due, done: feedbackDone } = feedbackProgress({ sessions, records: attendance, ratable, rated });
+    const feedbackNote = due.length
+        ? `${due.filter((id) => rated.has(id)).length} of ${due.length} completed sessions rated`
+        : checkedIn.length ? 'Check out of a session to rate it' : undefined;
     const reentryDone = plan?.status === 'submitted';
     const pct = held.length ? Math.round((attended.size / held.length) * 100) : 0;
 
     const requirements = [{ key: 'attendance', label: `Attendance of at least ${settings.minAttendance}%`, ok: held.length > 0 && pct >= settings.minAttendance, note: held.length ? `${pct}% so far` : 'No sessions held yet' }];
-    if (settings.feedback) requirements.push({ key: 'feedback', label: 'Session feedback', ok: feedbackDone, note: due.length ? `${due.filter((id) => rated.has(id)).length} of ${due.length} attended sessions rated` : undefined });
+    if (settings.feedback) requirements.push({ key: 'feedback', label: 'Session feedback', ok: feedbackDone, note: feedbackNote });
     if (settings.reentry) requirements.push({ key: 'reentry', label: 'Reentry plan', ok: reentryDone, note: reentryDone ? 'Submitted' : undefined });
     if (settings.output) requirements.push({ key: 'output', label: 'Output submission', ok: outputs.length > 0, note: outputs.length ? `${outputs.length} submitted` : undefined });
 
@@ -712,6 +715,8 @@ async function loadActivity(userId, activityId) {
     /* the participant's own records */
     result.attendance = attendanceOut(days, sessions, mine.attendance, now);
     const attended = new Set(mine.attendance.filter((a) => a.direction === 'in').map((a) => String(a.session_id)));
+    const completed = new Set([...completedSessionIds(sessions, mine.attendance)].map(String));
+    const checkOutOver = new Set(sessions.filter((s) => now > new Date(s.closes_at).getTime()).map((s) => String(s.id)));
     const rated = new Set(mine.feedbacks.map((f) => String(f.session_id)));
     const live = mine.questions.filter((q) => !q.archived);
     const formDates = formDatesOf(activity, mine.questions);
@@ -725,6 +730,10 @@ async function loadActivity(userId, activityId) {
             if (rated.has(s.id)) { state = 'submitted'; note = 'Feedback submitted'; }
             else if (!s.feedbackOpen) { state = 'locked'; note = `Opens when the session ends (${s.range.split(' – ')[1]})`; }
             else if (!attended.has(s.id)) { state = 'not-attended'; note = 'Check in to this session to rate it'; }
+            else if (!completed.has(s.id)) {
+                state = 'not-attended';
+                note = checkOutOver.has(s.id) ? 'Incomplete: no check-out was recorded. Ask the organizer if this is wrong.' : 'Check out of this session to rate it';
+            }
             return { id: s.id, title: s.title, kind: s.kind, day: s.day, period: s.period, date: s.date, state, note };
         }),
     };
@@ -1085,6 +1094,9 @@ const MobileController = {
         if (await Feedback.exists({ session_id: session.id, user_id: userId })) throw new AppError('You already rated this session.', HTTP_STATUS.CONFLICT);
         if (!session.feedback_opens_at || new Date(session.feedback_opens_at) > new Date()) throw bad('Feedback opens when the session ends.');
         if (!(await Attendance.exists({ session_id: session.id, user_id: userId, direction: 'in' }))) throw bad('Check in to this session to rate it.');
+        const sessions = await Session.find({ activity_id: activity.id });
+        const records = await Attendance.find({ session_id: sessions.map((s) => s.id), user_id: userId });
+        if (!completedSessionIds(sessions, records).has(session.id)) throw bad('Check out of this session to rate it.');
         const date = isoDate(session.session_date);
         const questions = (await FeedbackQuestion.find({ activity_id: activity.id, archived: false }, { sort: { sort_order: 1 } })).filter((q) => isoDate(q.form_date) === date);
         if (!questions.length) throw bad('This session has no feedback form.');

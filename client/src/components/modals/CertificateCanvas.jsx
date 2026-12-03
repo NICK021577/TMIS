@@ -50,7 +50,8 @@ function Signers({ signers, accent, align = 'center' }) {
 export default function CertificateCanvas({ name, activity, agency, date, number, template = DEFAULT_TEMPLATE, logo = null, initials = 'UF' }) {
   const t = { ...DEFAULT_TEMPLATE, ...template };
   const mark = t.showLogo ? <Mark logo={logo} initials={initials} accent={t.accent} size="7cqw" /> : null;
-  const foot = <div style={{ fontSize: '1.15cqw', color: '#8d95ab', fontFamily: SANS }}>Certificate No. {number}</div>;
+  const verifyAt = typeof window === 'undefined' ? '' : `${window.location.host}/verify`;
+  const foot = <div style={{ fontSize: '1.15cqw', color: '#8d95ab', fontFamily: SANS }}>Certificate No. {number}{verifyAt && ` · Verify at ${verifyAt}`}</div>;
   const root = { containerType: 'inline-size', width: '100%' };
   const page = { width: '100%', aspectRatio: '1.414 / 1', boxSizing: 'border-box', background: '#fff', position: 'relative', overflow: 'hidden', color: '#1d2433' };
 
@@ -115,10 +116,5 @@ export default function CertificateCanvas({ name, activity, agency, date, number
   );
 }
 
-/** A stand-alone, printable page for one certificate. */
-export function certificateDocument(props) {
-  const markup = renderToStaticMarkup(<CertificateCanvas {...props} />);
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Certificate - ${String(props.name).replace(/[<>&]/g, '')}</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#eef3ff}.w{width:min(1100px,96vw);box-shadow:0 20px 60px rgba(40,60,140,.2)}@media print{body{background:#fff}.w{width:100%;box-shadow:none}}@page{size:landscape;margin:0}</style>
-<div class="w">${markup}</div></html>`;
-}
+/** The certificate as markup, for drawing it into a PDF page. */
+export const certificateMarkup = (props) => renderToStaticMarkup(<CertificateCanvas {...props} />);
