@@ -6,7 +6,7 @@ export { Avatar }     from './Avatar';
 export { Toast }      from './Toast';
 export { Logo }       from './Logo';
 export { AgencyMark } from './AgencyMark';
-export { Panel, PanelTitle, Metric, Select, SearchInput, Tabs, ProgressBar, DataTable, Cell, Field, inputCls, textareaCls, Switch, Callout } from './Glass';
+export { Panel, PanelTitle, Metric, Select, SearchInput, Tabs, FolderTabs, ProgressBar, DataTable, Cell, Field, inputCls, textareaCls, Switch, Callout } from './Glass';
 export { Drawer, KeyValue } from './Drawer';
 export { Modal } from './Modal';
 export { ActionIcon } from './ActionIcon';

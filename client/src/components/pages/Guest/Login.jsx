@@ -143,7 +143,8 @@ export default function Login() {
                 highlightColor="#2f5fcc"
                 staggerFrom="last"
                 staggerDuration={0.025}
-                splitLevelClassName="overflow-hidden pb-0.5"
+                // The words clip for the slide effect, and italic letters lean past their box: pad the clip, then pull the spacing back.
+                splitLevelClassName="overflow-hidden pb-0.5 -mx-[0.15em] px-[0.15em]"
                 rotationInterval={2400}
                 mainClassName="flex-shrink-0 !flex-nowrap !pl-[0.4em] !pr-[0.6em] text-[28px] font-medium italic leading-tight tracking-[-0.6px] shadow-[0_10px_26px_rgba(47,95,204,0.28)] xl:text-[36px] 2xl:text-[42px]"
               />

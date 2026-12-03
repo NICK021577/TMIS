@@ -155,6 +155,82 @@
   }
 }
 
+/* ─── Folder tabs (activity workspace) ───────────────────────────── */
+@layer components {
+  /* The open tab and the folder body share this colour, so they read as one folder. */
+  .folder { --folder-fill: color-mix(in srgb, var(--color-brand-600) 13%, white); }
+
+  .folder-tabs {
+    display: flex;
+    align-items: flex-end;
+    overflow-x: auto;
+    /* room for the tabs' shadows, which a scrolling row would otherwise clip */
+    padding: 8px 24px 0 0;
+  }
+
+  /* Round buttons at the row's ends, shown only while tabs are hidden past that end. */
+  .folder-arrow {
+    position: absolute;
+    bottom: 3px;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--color-brand-800);
+    box-shadow: 0 2px 8px rgba(30, 50, 110, 0.2);
+  }
+  .folder-arrow:hover { background: #fff; }
+
+  /* One tab: a face with a rounded top-left corner, then the curved wing on its right. */
+  .folder-tab {
+    position: relative;
+    display: flex;
+    flex-shrink: 0;
+    height: 32px;
+    margin-right: -14px; /* the next tab starts under this wing */
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--tab-ink);
+    white-space: nowrap;
+    font-size: 12.5px;
+    filter: drop-shadow(3px 0 3px rgba(30, 50, 110, 0.14));
+    transition: filter 0.15s;
+  }
+  .folder-tab-face {
+    display: flex;
+    align-items: center;
+    padding: 0 2px 0 18px; /* clear of the wing of the tab on the left */
+    border-top-left-radius: 10px;
+    background: var(--tab-fill);
+  }
+  .folder-tab-first .folder-tab-face { padding-left: 14px; }
+  .folder-tab-wing { display: block; flex-shrink: 0; }
+
+  /* Hover darkens the tab instead of lifting it, so it never leaves a gap at its foot. */
+  .folder-tab:not([aria-selected="true"]):hover { filter: drop-shadow(3px 0 3px rgba(30, 50, 110, 0.14)) brightness(0.94); }
+  .folder-tab:focus-visible { outline: none; }
+  .folder-tab:focus-visible .folder-tab-face { text-decoration: underline; text-underline-offset: 4px; }
+
+  /* The open tab: in front, no shadow at its foot, so it runs straight into the body. */
+  .folder-tab[aria-selected="true"] { font-weight: 500; filter: drop-shadow(3px -1px 4px rgba(30, 50, 110, 0.16)); }
+
+  .folder-body {
+    position: relative;
+    z-index: 0;
+    padding: 16px;
+    border-radius: 18px;
+    background: var(--folder-fill);
+    box-shadow: 0 10px 30px rgba(30, 50, 110, 0.1);
+  }
+  /* With the first tab open, the body's top-left corner is that tab's edge, so it stays square. */
+  .folder-body-first { border-top-left-radius: 0; }
+  .folder-tab-first[aria-selected="true"] .folder-tab-face { border-top-left-radius: 10px; }
+}
+
 /* ─── Glass surfaces ─────────────────────────────────────────────── */
 @layer components {
   .glass-panel {

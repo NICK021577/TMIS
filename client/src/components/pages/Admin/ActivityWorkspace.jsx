@@ -2,7 +2,7 @@ import { useConfirm } from '../../modals/confirmContext';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { PageWrapper } from '../../layout/PageWrapper';
-import { Badge, Button, Icon, Tabs } from '../../ui';
+import { Badge, Button, FolderTabs, Icon } from '../../ui';
 import { useStore } from '../../../hooks/useStore';
 import AttendanceTab from '../../activity/AttendanceTab';
 import { AccessContext, EditContext } from '../../activity/editContext';
@@ -123,10 +123,10 @@ export default function ActivityWorkspace({ notify }) {
         <p className="mb-3 text-xs text-ink-500">Your role in this activity: <strong className="font-medium text-ink-800">{roleLabel}</strong>. You can edit {editSummary(role, aRole)}{aRole === 'Committee' ? '.' : '; other modules are read-only.'}</p>
       )}
 
-      <Tabs tabs={TABS} value={tab} onChange={pick} />
-
+      {/* The open tab and the folder body under it share one colour, so the tab's content sits inside its folder. */}
+      <FolderTabs tabs={TABS} value={tab} onChange={pick}>
       {!(wsReady && ws.activityId === activity.id) ? (
-        <div className="glass-panel mt-4 grid place-items-center gap-2 rounded-[18px] py-16 text-center">
+        <div className="glass-panel grid place-items-center gap-2 rounded-[18px] py-16 text-center">
           <Icon name="clock" size={20} className="text-ink-400" />
           <span className="text-[13px] text-ink-500">Loading this activity…</span>
         </div>
@@ -151,6 +151,7 @@ export default function ActivityWorkspace({ notify }) {
       </AccessContext.Provider>
       </EditContext.Provider>
       )}
+      </FolderTabs>
     </PageWrapper>
   );
 }

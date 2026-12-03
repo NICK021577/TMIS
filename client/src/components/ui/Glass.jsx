@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 
 /**
@@ -61,6 +62,114 @@ export function SearchInput({ value, onChange, placeholder = 'Search…', classN
         className="min-w-0 flex-1 bg-transparent text-[13px] text-ink-950 outline-none placeholder:text-ink-400"
       />
     </label>
+  );
+}
+
+/** The sloping right edge of a folder tab: flat top, then an S-curve down to the bottom right. */
+const TAB_H = 32;
+const WING_W = 20;
+const k = WING_W / 28; // the curve was drawn 28 wide; scale it to the wing's width
+const WING = `M0 0 C${9 * k} 0 ${11 * k} 3 ${13.5 * k} 9 L${17 * k} ${TAB_H - 9} C${19.5 * k} ${TAB_H - 3} ${21 * k} ${TAB_H} ${WING_W} ${TAB_H} L0 ${TAB_H} Z`;
+
+/**
+ * Folder tabs, like a row of file folders. Each closed tab is the next shade of the brand colour (so the row
+ * reads as one gradient). The open tab has the same colour as the folder body below it, so the two read as one
+ * folder and the content belongs to that tab. Colours come from the `brand-*` variables, so they follow the
+ * agency's branding. Pass the tab's content as `children`.
+ */
+export function FolderTabs({ tabs, value, onChange, className = '', children }) {
+  const strip = useRef(null);
+  // Which ends of the row have more tabs out of sight, so the arrows show only when there is somewhere to go.
+  const [more, setMore] = useState({ left: false, right: false });
+
+  const measure = useCallback(() => {
+    const row = strip.current;
+    if (!row) return;
+    setMore({ left: row.scrollLeft > 2, right: row.scrollLeft + row.clientWidth < row.scrollWidth - 2 });
+  }, []);
+
+  // When the row is wider than the screen, keep the open tab visible (it can be picked from elsewhere).
+  useEffect(() => {
+    const row = strip.current;
+    const open = row?.querySelector('[aria-selected="true"]');
+    if (!open) return;
+    if (open.offsetLeft < row.scrollLeft) row.scrollLeft = open.offsetLeft - 12;
+    else if (open.offsetLeft + open.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = open.offsetLeft + open.offsetWidth - row.clientWidth + 12;
+    measure();
+  }, [value, measure]);
+
+  useEffect(() => {
+    const row = strip.current;
+    if (!row) return;
+    measure();
+    // A mouse wheel only scrolls up and down: turn it sideways over the tabs, so the row scrolls without a trackpad.
+    const onWheel = (e) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || row.scrollWidth <= row.clientWidth) return;
+      const atEnd = e.deltaY > 0 ? row.scrollLeft + row.clientWidth >= row.scrollWidth - 1 : row.scrollLeft <= 0;
+      if (atEnd) return;
+      e.preventDefault();
+      row.scrollLeft += e.deltaY;
+    };
+    row.addEventListener('wheel', onWheel, { passive: false });
+    row.addEventListener('scroll', measure, { passive: true });
+    window.addEventListener('resize', measure);
+    return () => {
+      row.removeEventListener('wheel', onWheel);
+      row.removeEventListener('scroll', measure);
+      window.removeEventListener('resize', measure);
+    };
+  }, [measure]);
+
+  const nudge = (dir) => strip.current?.scrollBy({ left: dir * strip.current.clientWidth * 0.6, behavior: 'smooth' });
+  const first = tabs.length && (typeof tabs[0] === 'string' ? tabs[0] : tabs[0].id) === value;
+
+  return (
+    <div className={`folder ${className}`}>
+      <div className="relative">
+      {more.left && (
+        <button type="button" aria-label="Show earlier tabs" onClick={() => nudge(-1)} className="folder-arrow left-0">
+          <Icon name="back" size={14} />
+        </button>
+      )}
+      {more.right && (
+        <button type="button" aria-label="Show more tabs" onClick={() => nudge(1)} className="folder-arrow right-0">
+          <Icon name="back" size={14} className="rotate-180" />
+        </button>
+      )}
+      <div ref={strip} role="tablist" className="folder-tabs no-scrollbar">
+        {tabs.map((t, i) => {
+          const id = typeof t === 'string' ? t : t.id;
+          const label = typeof t === 'string' ? t : t.label;
+          const active = id === value;
+          // How much brand colour a closed tab holds: lighter on the left, deeper to the right.
+          const shade = 30 + Math.round((i / Math.max(tabs.length - 1, 1)) * 52);
+          return (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={active}
+              onClick={() => onChange(id)}
+              className={`folder-tab ${i === 0 ? 'folder-tab-first' : ''}`}
+              style={{
+                '--tab-fill': active ? 'var(--folder-fill)' : `color-mix(in srgb, var(--color-brand-600) ${shade}%, white)`,
+                '--tab-ink': active ? 'var(--color-brand-900)' : shade >= 58 ? '#fff' : 'var(--color-brand-950)',
+                // Each tab tucks under the one on its left; the open one sits on top of all.
+                zIndex: active ? tabs.length + 1 : tabs.length - i,
+              }}
+            >
+              <span className="folder-tab-face">{label}</span>
+              <svg className="folder-tab-wing" width={WING_W} height={TAB_H} viewBox={`0 0 ${WING_W} ${TAB_H}`} aria-hidden="true">
+                <path d={WING} fill="var(--tab-fill)" />
+              </svg>
+            </button>
+          );
+        })}
+      </div>
+      </div>
+      <div role="tabpanel" className={`folder-body ${first ? 'folder-body-first' : ''}`}>
+        {children}
+      </div>
+    </div>
   );
 }
 
