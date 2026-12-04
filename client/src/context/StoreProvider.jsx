@@ -68,7 +68,7 @@ export function StoreProvider({ children, notify }) {
 
   const load = useCallback(() => api('/workspace/state')
     .then((s) => { setData(s); setBrand(null); setLogo(undefined); setCover(undefined); setReady(true); })
-    .catch((err) => { notify?.(err.message); setReady(true); }), [notify]);
+    .catch((err) => { notify?.(err.message, 'error'); setReady(true); }), [notify]);
 
   // Load the workspace when someone signs in to an agency; forget it when they sign out
   const userId = user?.id;
@@ -84,7 +84,7 @@ export function StoreProvider({ children, notify }) {
       setData((d) => (keys ? { ...d, ...Object.fromEntries(keys.map((k) => [k, res[k]])) } : { ...d, ...res }));
       return res;
     } catch (err) {
-      notify?.(err.message);
+      notify?.(err.message, 'error');
       load();
       return null;
     }
@@ -147,7 +147,7 @@ export function StoreProvider({ children, notify }) {
   const setProfile = useCallback((update) => {
     const next = resolve(update, latest.current.profile);
     local('profile', next);
-    send('/profile', 'PUT', next, ['profile', 'partners']);
+    return send('/profile', 'PUT', next, ['profile', 'partners']);
   }, [local, send]);
 
   /** Saves Settings → Branding: name, description, colors, logo and cover (data URL = new image, null = removed). */
@@ -183,7 +183,7 @@ export function StoreProvider({ children, notify }) {
   const recordActual = useCallback(async (id, { actual, actualDate, remarks, receiptFile }) => {
     let receipt;
     if (receiptFile) {
-      try { receipt = await readUpload(receiptFile); } catch (err) { notify?.(err.message); return false; }
+      try { receipt = await readUpload(receiptFile); } catch (err) { notify?.(err.message, 'error'); return false; }
     }
     local('items', latest.current.items.map((i) => (i.id === id ? { ...i, actual, actualDate, remarks } : i)));
     return !!(await send(`/budget-items/${id}/actual`, 'PUT', { actual, actualDate, remarks, receipt }, ['items']));
@@ -262,7 +262,7 @@ export function StoreProvider({ children, notify }) {
       const res = withFileUrls(await api(`/workspace/activities/${id}/workspace`));
       setWs((cur) => (cur.activityId === id ? res : cur));
     } catch (err) {
-      notify?.(err.message);
+      notify?.(err.message, 'error');
     }
     setWsReady(true);
   }, [notify]);
@@ -276,7 +276,7 @@ export function StoreProvider({ children, notify }) {
       setWs((cur) => (cur.activityId === id ? { ...res, ...Object.fromEntries(keep.map((k) => [k, cur[k]])) } : cur));
       return res;
     } catch (err) {
-      notify?.(err.message);
+      notify?.(err.message, 'error');
       return null;
     }
   }, [notify]);
@@ -299,7 +299,7 @@ export function StoreProvider({ children, notify }) {
     try {
       return await Promise.all(files.map((f) => readUpload(f)));
     } catch (err) {
-      notify?.(err.message);
+      notify?.(err.message, 'error');
       return null;
     }
   }, [notify]);

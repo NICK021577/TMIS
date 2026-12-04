@@ -47,7 +47,7 @@ function RegistrationSection() {
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const types = [['pdf', 'PDF'], ['jpg', 'JPG'], ['png', 'PNG']];
   const noType = !Object.values(draft.fileTypes).some(Boolean);
-  const save = () => { updateSettings({ registration: draft }, 'Registration requirements'); notify?.('Registration requirements saved'); };
+  const save = async () => { if (await updateSettings({ registration: draft }, 'Registration requirements')) notify?.('Registration requirements saved'); };
 
   return (
     <div className="space-y-4">
@@ -162,7 +162,7 @@ function EmailSection() {
           </div>
         </div>
       </div>
-      <SaveBar dirty={dirty} onDiscard={reset} onSave={() => { updateSettings({ emails: draft }, 'Email templates'); notify?.('Email templates saved'); }} />
+      <SaveBar dirty={dirty} onDiscard={reset} onSave={async () => { if (await updateSettings({ emails: draft }, 'Email templates')) notify?.('Email templates saved'); }} />
     </Panel>
   );
 }
@@ -173,6 +173,15 @@ function SecuritySection() {
   const { settings, updateSettings, notify } = usePlatform();
   const { draft, setDraft, dirty, reset } = useDraft(settings.security);
   const [confirming, setConfirming] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const apply = async () => {
+    setApplying(true);
+    const ok = await updateSettings({ security: draft }, 'Security');
+    setApplying(false);
+    if (!ok) return;
+    notify?.('Security settings applied');
+    setConfirming(false);
+  };
   const set = (p) => setDraft((d) => ({ ...d, ...p }));
   const num = (k) => (e) => set({ [k]: Number(e.target.value) });
 
@@ -200,7 +209,7 @@ function SecuritySection() {
 
       {confirming && (
         <Modal title="Apply security changes?" subtitle="These rules affect everyone on the platform." onClose={() => setConfirming(false)} width={460}
-          footer={<><span /><div className="flex gap-2"><Button variant="secondary" onClick={() => setConfirming(false)}>Cancel</Button><Button onClick={() => { updateSettings({ security: draft }, 'Security'); notify?.('Security settings applied'); setConfirming(false); }}>Apply</Button></div></>}>
+          footer={<><span /><div className="flex gap-2"><Button variant="secondary" onClick={() => setConfirming(false)}>Cancel</Button><Button loading={applying} onClick={apply}>{applying ? 'Applying…' : 'Apply'}</Button></div></>}>
           <p className="pb-2 text-[13px] leading-relaxed text-ink-600">People may be asked to sign in again or change their password the next time they use UniFyle. The change is recorded in the audit log.</p>
         </Modal>
       )}
@@ -241,7 +250,7 @@ function DefaultsSection() {
         </SettingRow>
         <SettingRow title="Require session feedback"><Switch checked={draft.requireFeedback} onChange={(v) => setDraft({ ...draft, requireFeedback: v })} label="Require session feedback" /></SettingRow>
         <SettingRow title="Require a reentry plan"><Switch checked={draft.requireReentryPlan} onChange={(v) => setDraft({ ...draft, requireReentryPlan: v })} label="Require a reentry plan" /></SettingRow>
-        <SaveBar dirty={dirty} onDiscard={reset} onSave={() => { updateSettings({ certificate: draft }, 'Certificate defaults'); notify?.('Certificate defaults saved'); }} />
+        <SaveBar dirty={dirty} onDiscard={reset} onSave={async () => { if (await updateSettings({ certificate: draft }, 'Certificate defaults')) notify?.('Certificate defaults saved'); }} />
       </Panel>
     </div>
   );

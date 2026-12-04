@@ -46,7 +46,7 @@ function AppRoutes() {
   const { toast, notify } = useToast();
   // a document download that failed anywhere in the console (see downloadDoc) shows as a toast
   useEffect(() => {
-    const show = (e) => notify(e.detail);
+    const show = (e) => notify(e.detail, 'error');
     window.addEventListener(DOWNLOAD_FAILED, show);
     return () => window.removeEventListener(DOWNLOAD_FAILED, show);
   }, [notify]);
@@ -92,7 +92,7 @@ function AppRoutes() {
         <Route path="*" element={<NotFound />} />
       </Routes>
 
-      <Toast message={toast} />
+      <Toast {...toast} />
      </ConfirmProvider>
     </StoreProvider>
   );

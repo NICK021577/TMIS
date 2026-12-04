@@ -54,8 +54,8 @@ export default function ProfileTab({ readOnly, notify }) {
 
   const startEdit = () => { setF(profile); setEditing(true); };
   const cancel = () => { setF(profile); setEditing(false); };
-  const save = () => {
-    setProfile(f);
+  const save = async () => {
+    if (!(await setProfile(f))) return;
     setEditing(false);
     notify?.('Profile saved. The About page and the participant About tab are updated');
   };

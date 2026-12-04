@@ -88,8 +88,8 @@ export default function BrandingTab({ readOnly, notify }) {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { notify?.('Use a PNG, JPG or WebP image for the logo.'); return; }
-    if (file.size > 5 * 1048576) { notify?.('The logo is larger than 5 MB.'); return; }
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { notify?.('Use a PNG, JPG or WebP image for the logo.', 'error'); return; }
+    if (file.size > 5 * 1048576) { notify?.('The logo is larger than 5 MB.', 'error'); return; }
     // Kept as a data URL so it can be uploaded when the branding is saved
     readDataUrl(file).then((url) => { setLogo(url); notify?.('Logo previewed. Save to keep it'); });
   };

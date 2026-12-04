@@ -31,7 +31,7 @@ export function PlatformProvider({ children, notify }) {
       else if (typeof done === 'string') notify?.(done);
       return true;
     } catch (err) {
-      notify?.(err.message);
+      notify?.(err.message, 'error');
       return false;
     }
   }, [notify]);

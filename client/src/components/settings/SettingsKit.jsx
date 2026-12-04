@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Icon } from '../ui';
+import { Button, Icon, Spinner } from '../ui';
 
 /**
  * Pieces shared by the Agency settings and the Super Admin Global settings pages,
@@ -14,17 +14,29 @@ export function useDraft(saved) {
   return { draft, setDraft, dirty: !same(draft, saved), reset: () => setDraft(saved) };
 }
 
-/** Card footer: appears greyed until something changed. */
+/**
+ * Card footer: appears greyed until something changed.
+ * While the promise returned by `onSave` is pending, it shows a spinner and blocks a second save.
+ */
 export function SaveBar({ dirty, onSave, onDiscard, label = 'Save changes', canSave = true }) {
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      await onSave();
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <div className="mt-6 flex items-center justify-between gap-3 border-t border-[var(--glass-divider)] pt-4">
-      <span className={`flex items-center gap-2 text-xs ${dirty ? 'text-amber-700' : 'text-ink-400'}`}>
-        <i className={`h-1.5 w-1.5 rounded-full ${dirty ? 'bg-amber-400' : 'bg-ink-300'}`} />
-        {dirty ? 'You have unsaved changes' : 'All changes saved'}
+      <span role="status" className={`flex items-center gap-2 text-xs ${saving ? 'text-brand-700' : dirty ? 'text-amber-700' : 'text-ink-400'}`}>
+        {saving ? <Spinner className="h-3 w-3" /> : <i className={`h-1.5 w-1.5 rounded-full ${dirty ? 'bg-amber-400' : 'bg-ink-300'}`} />}
+        {saving ? 'Saving your changes…' : dirty ? 'You have unsaved changes' : 'All changes saved'}
       </span>
       <div className="flex gap-2">
-        <Button variant="secondary" disabled={!dirty} onClick={onDiscard}>Discard</Button>
-        <Button disabled={!dirty || !canSave} onClick={onSave}>{label}</Button>
+        <Button variant="secondary" disabled={!dirty || saving} onClick={onDiscard}>Discard</Button>
+        <Button loading={saving} disabled={!dirty || !canSave} onClick={save}>{saving ? 'Saving…' : label}</Button>
       </div>
     </div>
   );

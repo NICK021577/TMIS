@@ -1,11 +1,16 @@
 import { Icon } from './Icon';
 
+/** Spinning ring in the current text color, for work in progress. */
+export function Spinner({ className = 'h-3.5 w-3.5' }) {
+  return <span aria-hidden="true" className={`inline-block flex-shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent ${className}`} />;
+}
+
 /**
  * Button — pill shaped. primary (solid blue) / secondary (white outline) / ghost / danger
  */
 export function Button({
   children, variant = 'primary', icon, iconRight, onClick, type = 'button',
-  disabled = false, className = '', size = 'md', ...rest
+  disabled = false, loading = false, className = '', size = 'md', ...rest
 }) {
   const base =
     'inline-flex items-center justify-center gap-2 rounded-full border font-medium whitespace-nowrap transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-50';
@@ -25,8 +30,9 @@ export function Button({
   };
 
   return (
-    <button type={type} disabled={disabled} onClick={onClick} className={`${base} ${sizes[size]} ${variants[variant]} ${className}`} {...rest}>
-      {icon && <Icon name={icon} size={size === 'sm' ? 14 : 15} />}
+    <button type={type} disabled={disabled || loading} aria-busy={loading || undefined} onClick={onClick} className={`${base} ${sizes[size]} ${variants[variant]} ${loading ? '!cursor-wait !opacity-80' : ''} ${className}`} {...rest}>
+      {loading && <Spinner />}
+      {icon && !loading && <Icon name={icon} size={size === 'sm' ? 14 : 15} />}
       {children}
       {iconRight && <Icon name={iconRight} size={size === 'sm' ? 14 : 15} />}
     </button>

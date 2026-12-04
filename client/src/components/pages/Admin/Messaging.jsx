@@ -49,7 +49,7 @@ export default function Messaging({ notify }) {
   const thread = convo?.id === selectedId ? convo.messages : [];
   const isDirect = isDirectChat(selected);
 
-  const fail = useCallback((err) => notify?.(err.message), [notify]);
+  const fail = useCallback((err) => notify?.(err.message, 'error'), [notify]);
   const loadList = useCallback(() => api('/workspace/messaging')
     .then((res) => { setGroups(res.groups); setLoaded(true); return res.groups; })
     .catch((err) => { fail(err); setLoaded(true); return null; }), [fail]);
